@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import api from "../api/axios";
 import { useAuth } from "../auth/AuthContext";
-import LOGO_SRC from "./assetFormsLogo.js"; // logo embedded in code: always shows on screen, print and PDF
+import LOGO_SRC from "./AssetFormsLogo.jsx"; // logo embedded in code: always shows on screen, print and PDF
 
 
 /* ================= HELPERS ================= */
