@@ -330,36 +330,65 @@ function HandoverForm({ data, setData }) {
   );
 }
 
-/* ================= AUTO-FILL FROM EMPLOYEE ================= */
-const AUTOFILL_API = "/assets"; // base path of your asset routes (change if yours differs)
+/* ================= AUTO-FILL FROM EMPLOYEE =================
+   Uses the same endpoints as the Asset History page:
+     GET /employees                -> employee list (searched here in the browser)
+     GET /assets/employee/:id      -> that employee's assignments (active ones are used)
+*/
+const textOf = (v) => (v && typeof v === "object" ? v.name || "" : v || "");
 
 function EmployeeAutofill({ onLoaded }) {
+  const [employees, setEmployees] = useState([]);
   const [q, setQ] = useState("");
-  const [options, setOptions] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api
+      .get("/employees")
+      .then((res) => setEmployees(Array.isArray(res.data) ? res.data : res.data?.employees || []))
+      .catch(() => toast.error("Could not load the employee list"));
+  }, []);
 
   const labelOf = (e) => `${e.name} (${e.staffCode})`;
 
-  // suggestions while typing
-  useEffect(() => {
-    const text = q.trim();
-    if (text.length < 2) { setOptions([]); return; }
-    const t = setTimeout(async () => {
-      try {
-        const { data } = await api.get(`${AUTOFILL_API}/handover/search`, { params: { q: text } });
-        setOptions(Array.isArray(data) ? data : []);
-      } catch {
-        setOptions([]);
-      }
-    }, 300);
-    return () => clearTimeout(t);
-  }, [q]);
+  // suggestions: filtered in the browser, first 20 matches
+  const text = q.trim().toLowerCase();
+  const options = text
+    ? employees.filter((e) => `${e.staffCode} ${e.name}`.toLowerCase().includes(text)).slice(0, 20)
+    : [];
 
   const load = async (emp) => {
     setLoading(true);
     try {
-      const { data } = await api.get(`${AUTOFILL_API}/handover/employee/${emp._id}`);
-      onLoaded(data);
+      const { data } = await api.get(`/assets/employee/${emp._id}`);
+      const history = Array.isArray(data) ? data : [];
+
+      // only what the employee holds right now
+      const active = history.filter((h) => !h.returnedDate && h.status !== "closed");
+
+      const items = active.map((h) => {
+        const type = h.assetType || h.asset?.type || "";
+        const model = h.model || h.asset?.model || "";
+        // "Lenovo E14 Gen 7" + "Laptop" -> "Lenovo E14 Gen 7 Laptop" (no doubling)
+        const particulars =
+          model && type && !model.toLowerCase().includes(type.toLowerCase()) ? `${model} ${type}` : model || type;
+        return {
+          particulars,
+          assetCode: h.assetCode || h.asset?.assetCode || "",
+          qty: 1,
+          remarks: "",
+        };
+      });
+
+      onLoaded({
+        employee: {
+          _id: emp._id,
+          name: emp.name,
+          designation: textOf(emp.designation),
+          department: textOf(emp.department),
+        },
+        items,
+      });
     } catch (err) {
       toast.error(err?.response?.data?.msg || "Could not load the employee's assets");
     } finally {
@@ -370,12 +399,12 @@ function EmployeeAutofill({ onLoaded }) {
   const onChange = (e) => {
     const v = e.target.value;
     setQ(v);
-    const hit = options.find((o) => labelOf(o) === v);
+    const hit = employees.find((o) => labelOf(o) === v);
     if (hit) load(hit); // picked from the list -> fill automatically
   };
 
   const onLoadClick = () => {
-    const emp = options.find((o) => labelOf(o) === q) || (options.length === 1 ? options[0] : null);
+    const emp = employees.find((o) => labelOf(o) === q) || (options.length === 1 ? options[0] : null);
     if (!emp) return toast.error("Type a name or staff code and pick an employee from the list");
     load(emp);
   };
