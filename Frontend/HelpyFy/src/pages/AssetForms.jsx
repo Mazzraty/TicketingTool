@@ -374,7 +374,8 @@ function EmployeeAutofill({ onLoaded }) {
           model && type && !model.toLowerCase().includes(type.toLowerCase()) ? `${model} ${type}` : model || type;
         return {
           particulars,
-          assetCode: h.assetCode || h.asset?.assetCode || "",
+          // the form's "Asset Code" column holds the serial number (falls back to the asset code if there is none)
+          assetCode: h.asset?.serialNumber || h.assetCode || h.asset?.assetCode || "",
           qty: 1,
           remarks: "",
         };
