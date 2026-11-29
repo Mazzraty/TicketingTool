@@ -20,6 +20,7 @@ import {
   Laptop,
   Tablet,
   Upload,
+  FileText,
 } from "lucide-react";
 
 /* tokens
@@ -49,6 +50,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
     { to: "/admin/assets/fiori", icon: LayoutDashboard, label: "Asset Dashboard" },
     { to: "/admin/assets", icon: Package, label: "Asset Management" },
     { to: "/admin/assets/history", icon: History, label: "Asset History" },
+    { to: "/admin/assets/forms", icon: FileText, label: "Asset Forms" },
     { to: "/admin/assets/upload-printer", icon: Printer, label: "Upload Printer" },
     { to: "/admin/assets/upload-laptop", icon: Laptop, label: "Upload System" },
     { to: "/admin/assets/upload-hht", icon: Tablet, label: "Upload HHT" },
@@ -296,6 +298,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
             <div className="space-y-0.5">
               <NavItem to="/admin/dashboard" icon={LayoutDashboard} label="Dashboard" />
               <NavItem to="/admin/assets" icon={Package} label="Assets" />
+              <NavItem to="/admin/assets/forms" icon={FileText} label="Asset Forms" />
               <NavItem to="/admin/tickets" icon={Ticket} label="Tickets" />
             </div>
           </div>

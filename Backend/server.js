@@ -25,6 +25,7 @@ import userRoutes from "./routes/userRoutes.js";
 import ticketDashboardRoutes from "./routes/adminTicketRooutes.js";
 import taskRoutes from "./routes/taskRoutes.js"; // NEW: IT support tasks
 import { startRecurringTaskJob } from "./services/recurringTasks.js";
+import assetFormRoutes from "./routes/assetFormRoutes.js";
 
 // after mongoose is connected:
 startRecurringTaskJob();
@@ -100,8 +101,8 @@ app.use("/api/search", searchRoutes);
 app.use("/api/superadmin", superAdminRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/ticket-dashboard", ticketDashboardRoutes);
-app.use("/api/tasks", taskRoutes); // NEW
-
+app.use("/api/tasks", taskRoutes);
+app.use("/api/asset-forms", assetFormRoutes);
 /* =========================
    ❌ 404 HANDLER
 ========================= */

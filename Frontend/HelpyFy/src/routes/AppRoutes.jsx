@@ -29,6 +29,7 @@ import ITSupportUsers from "../pages/itSupport/ItSupportUsers.jsx"
 import ITSupportEmployeeView from "../pages/itSupport/ItSupportEmployeeView.jsx"
 import CreateManualTicket from "../pages/itSupport/CreateManualTicket.jsx";
 import TaskManagement from "../pages/TaskManger.jsx";
+import AssetForms from "../pages/AssetForms.jsx"; // IT asset issuance / handover forms
 // LAYOUTS
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import Layout from "../layouts/MainLayout.jsx";
@@ -163,6 +164,12 @@ export default function AppRoutes() {
           <Route
             path="/admin/assets/history"
             element={<AssetHistoryPage />}
+          />
+
+          {/* ASSET FORMS (issuance MD/IT/FM/08 + handover MD/IT/FM/09) */}
+          <Route
+            path="/admin/assets/forms"
+            element={<AssetForms />}
           />
 
           <Route
