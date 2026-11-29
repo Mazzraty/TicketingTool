@@ -5,10 +5,8 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import api from "../api/axios";
 import { useAuth } from "../auth/AuthContext";
+import LOGO_SRC from "./assetFormsLogo.js"; // logo embedded in code: always shows on screen, print and PDF
 
-// Website logo first; if it fails to load (offline, blocked), fall back to the local copy in /public
-const LOGO_SRC = "https://www.mazzraty.com/_next/image?url=%2Fimages%2FMazzraty_Logo.png&w=3840&q=75";
-const LOGO_FALLBACK = "/mazzraty-logo.png";
 
 /* ================= HELPERS ================= */
 const pad = (n) => String(n).padStart(2, "0");
@@ -100,14 +98,7 @@ const FormHeader = ({ issue, revDate, procedure, formName }) => (
     <tbody>
       <tr>
         <td className="logo" rowSpan={4}>
-          <img
-            src={LOGO_SRC}
-            alt="Mazzraty"
-            className="af-logo"
-            onError={(e) => {
-              if (!e.currentTarget.src.endsWith(LOGO_FALLBACK)) e.currentTarget.src = LOGO_FALLBACK;
-            }}
-          />
+          <img src={LOGO_SRC} alt="Mazzraty" className="af-logo" />
         </td>
         <td className="l">Arab Qatari Company for Dairy Production</td>
         <td className="r">Issue Date: Nov. 1, 2024</td>
@@ -716,10 +707,18 @@ export default function AssetForms() {
           const s = doc.createElement("style");
           s.textContent =
             ".af-noprint{display:none!important}.af-sheet{border:0!important}" +
-            ".af-in::placeholder{color:transparent!important}.af-in:hover,.af-in:focus{background:transparent!important}";
+            ".af-in::placeholder{color:transparent!important}.af-in:hover,.af-in:focus{background:transparent!important}" +
+            "span.af-in{display:block;flex:1;white-space:pre-wrap;word-break:break-word;min-height:1.25em;line-height:1.25}";
           doc.head.appendChild(s);
-          // use the same-origin logo so the capture is not blocked by cross-origin rules
-          doc.querySelectorAll(".af-logo").forEach((img) => { img.src = LOGO_FALLBACK; });
+
+          // html2canvas does not draw text typed into <input> boxes properly (blank / cut-off),
+          // so swap every input for plain text with the same value before the capture
+          doc.querySelectorAll("input.af-in").forEach((input) => {
+            const span = doc.createElement("span");
+            span.className = input.className;
+            span.textContent = input.value;
+            input.parentNode.replaceChild(span, input);
+          });
         },
       });
 
