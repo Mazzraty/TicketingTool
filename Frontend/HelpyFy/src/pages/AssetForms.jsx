@@ -381,7 +381,14 @@ function EmployeeAutofill({ onLoaded }) {
         };
       });
 
+      // "Asset No" on the form = asset code of the main asset (laptop / desktop first, otherwise the first one)
+      const main =
+        active.find((h) => ["laptop", "desktop"].includes(String(h.assetType || h.asset?.type || "").toLowerCase())) ||
+        active[0];
+      const assetNo = main?.asset?.assetCode || main?.assetCode || "";
+
       onLoaded({
+        assetNo,
         employee: {
           _id: emp._id,
           name: emp.name,
@@ -585,7 +592,7 @@ export default function AssetForms() {
   };
 
   // Fill the open form from the employee's record + the assets they currently hold
-  const applyEmployee = ({ employee, items }) => {
+  const applyEmployee = ({ employee, items, assetNo }) => {
     const rows = (items || []).map((i) => ({ ...i, qty: String(i.qty ?? 1) }));
     if (String(employee._id) !== String(employeeId)) setSavedIds({ issuance: null, handover: null });
     setEmployeeId(employee._id || null);
@@ -594,6 +601,7 @@ export default function AssetForms() {
     // One lookup fills BOTH forms, so switching tabs shows the same employee and assets
     setIssuance((d) => ({
       ...d,
+      assetNo: assetNo || "",
       employeeName: employee.name || "",
       position: employee.designation || "",
       department: employee.department || "",
@@ -601,6 +609,7 @@ export default function AssetForms() {
     }));
     setHandover((d) => ({
       ...d,
+      refNo: assetNo || "",
       employeeName: employee.name || "",
       designation: employee.designation || "",
       department: employee.department || "",
