@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
+import useAssetFormsAccess from "../hooks/useAssetFormsAccess.js";
 import {
   LayoutDashboard,
   Plus,
@@ -33,6 +34,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
   const location = useLocation();
   const { user } = useAuth();
   const role = (user?.role || "guest").toLowerCase();
+  const formsAllowed = useAssetFormsAccess() === true; // Asset Forms is AQC only
 
   // ================= GROUPS =================
   const employeeChildren = [
@@ -50,7 +52,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
     { to: "/admin/assets/fiori", icon: LayoutDashboard, label: "Asset Dashboard" },
     { to: "/admin/assets", icon: Package, label: "Asset Management" },
     { to: "/admin/assets/history", icon: History, label: "Asset History" },
-    { to: "/admin/assets/forms", icon: FileText, label: "Asset Forms" },
+    ...(formsAllowed ? [{ to: "/admin/assets/forms", icon: FileText, label: "Asset Forms" }] : []),
     { to: "/admin/assets/upload-printer", icon: Printer, label: "Upload Printer" },
     { to: "/admin/assets/upload-laptop", icon: Laptop, label: "Upload System" },
     { to: "/admin/assets/upload-hht", icon: Tablet, label: "Upload HHT" },
@@ -298,7 +300,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
             <div className="space-y-0.5">
               <NavItem to="/admin/dashboard" icon={LayoutDashboard} label="Dashboard" />
               <NavItem to="/admin/assets" icon={Package} label="Assets" />
-              <NavItem to="/admin/assets/forms" icon={FileText} label="Asset Forms" />
+              {formsAllowed && <NavItem to="/admin/assets/forms" icon={FileText} label="Asset Forms" />}
               <NavItem to="/admin/tickets" icon={Ticket} label="Tickets" />
             </div>
           </div>

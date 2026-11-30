@@ -30,6 +30,7 @@ import ITSupportEmployeeView from "../pages/itSupport/ItSupportEmployeeView.jsx"
 import CreateManualTicket from "../pages/itSupport/CreateManualTicket.jsx";
 import TaskManagement from "../pages/TaskManger.jsx";
 import AssetForms from "../pages/AssetForms.jsx"; // IT asset issuance / handover forms
+import useAssetFormsAccess from "../hooks/useAssetFormsAccess.js";
 // LAYOUTS
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import Layout from "../layouts/MainLayout.jsx";
@@ -47,6 +48,14 @@ function AdminIndexRedirect() {
       replace
     />
   );
+}
+
+/* =========================
+   Asset forms are only for the AQC company
+========================= */
+function AssetFormsGate() {
+  const allowed = useAssetFormsAccess();
+  return allowed ? <AssetForms /> : <Navigate to="/admin/dashboard" replace />;
 }
 
 export default function AppRoutes() {
@@ -169,7 +178,7 @@ export default function AppRoutes() {
           {/* ASSET FORMS (issuance MD/IT/FM/08 + handover MD/IT/FM/09) */}
           <Route
             path="/admin/assets/forms"
-            element={<AssetForms />}
+            element={<AssetFormsGate />}
           />
 
           <Route

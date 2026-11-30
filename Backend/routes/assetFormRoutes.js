@@ -1,6 +1,10 @@
+// routes/assetFormRoutes.js
+// mount in your server file:  app.use("/api/asset-forms", assetFormRoutes);
 import express from "express";
-
+import { protect } from "../middleware/authMiddleware.js";
 import {
+  getFormsAccess,
+  requireFormsCompany,
   createAssetForm,
   updateAssetForm,
   listAssetForms,
@@ -8,18 +12,19 @@ import {
   deleteAssetForm,
 } from "../controllers/assetFormController.js";
 
-import { protect, companyCheck } from "../middleware/authMiddleware.js";
-
 const router = express.Router();
 
-/* =========================
-   ASSET FORMS (COMPANY ISOLATED)
-========================= */
+router.use(protect);
 
-router.get("/", protect, companyCheck, listAssetForms);
-router.post("/", protect, companyCheck, createAssetForm);
-router.get("/:id", protect, companyCheck, getAssetForm);
-router.put("/:id", protect, companyCheck, updateAssetForm);
-router.delete("/:id", protect, companyCheck, deleteAssetForm); // controller already limits this to Super Admin
+router.get("/access", getFormsAccess); // keep above "/:id"
+
+// everything below: Super Admin + AQC (IT support / company admin) only
+router.use(requireFormsCompany);
+
+router.get("/", listAssetForms);
+router.post("/", createAssetForm);
+router.get("/:id", getAssetForm);
+router.put("/:id", updateAssetForm);
+router.delete("/:id", deleteAssetForm);
 
 export default router;

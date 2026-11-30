@@ -6,6 +6,46 @@ import EmployeeMaster from "../models/employeeMasterSchema.js";
 const uid = (user) => String(user.id || user._id);
 const isSuper = (user) => user.role === "super_admin";
 
+/* =========================
+   Asset forms: Super Admin + the AQC company (IT support / company admin) only
+   (the company is identified by its "code" field; change it with ASSET_FORMS_COMPANY_CODE in .env)
+========================= */
+const FORMS_COMPANY_CODE = (process.env.ASSET_FORMS_COMPANY_CODE || "AQC").toUpperCase();
+const FORMS_ROLES = ["it_support", "company_admin"];
+
+const isFormsCompany = async (companyId) => {
+  if (!mongoose.isValidObjectId(companyId)) return false;
+  const company = await mongoose.model("Company").findById(companyId).select("code").lean();
+  return String(company?.code || "").toUpperCase() === FORMS_COMPANY_CODE;
+};
+
+const canUseForms = async (user) => {
+  if (isSuper(user)) return true;
+  if (!FORMS_ROLES.includes(user.role)) return false;
+  return isFormsCompany(user.companyId);
+};
+
+// Tells the frontend whether to show the page
+export const getFormsAccess = async (req, res) => {
+  try {
+    res.json({ allowed: await canUseForms(req.user) });
+  } catch (err) {
+    console.error("FORMS ACCESS ERROR:", err);
+    res.status(500).json({ msg: err.message });
+  }
+};
+
+// Blocks every asset-form route for anyone else
+export const requireFormsCompany = async (req, res, next) => {
+  try {
+    if (await canUseForms(req.user)) return next();
+    res.status(403).json({ msg: "Asset forms are only available for AQC and Super Admin" });
+  } catch (err) {
+    console.error("FORMS GUARD ERROR:", err);
+    res.status(500).json({ msg: err.message });
+  }
+};
+
 // same company rules as the asset controller
 const getCompanyFilter = (user, query = {}) => {
   if (isSuper(user)) {
