@@ -1,6 +1,6 @@
 // pages/AssetForms.jsx
 // MD/IT/FM/08 IT Asset Issuance  +  MD/IT/FM/09 IT Asset Handover
-// Put the logo at  public/mazzraty-logo.png  (same file as the Word forms use).
+// The logo is embedded in ./AssetFormsLogo.jsx (default export = data URI), so no image file is needed.
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import api from "../api/axios";
@@ -699,14 +699,14 @@ export default function AssetForms() {
       const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
 
       const canvas = await html2canvas(el, {
-        scale: 2,
+        scale: 3, // sharper, since the form is now drawn larger
         backgroundColor: "#ffffff",
         useCORS: true,
         onclone: (doc) => {
           // hide screen-only bits, like @media print does
           const s = doc.createElement("style");
           s.textContent =
-            ".af-noprint{display:none!important}.af-sheet{border:0!important}" +
+            ".af-noprint{display:none!important}.af-sheet{border:0!important;padding:8px 0 0!important;margin:0!important}" +
             ".af-in::placeholder{color:transparent!important}.af-in:hover,.af-in:focus{background:transparent!important}" +
             "span.af-in{display:block;flex:1;white-space:pre-wrap;word-break:break-word;min-height:1.25em;line-height:1.25}";
           doc.head.appendChild(s);
@@ -723,14 +723,16 @@ export default function AssetForms() {
       });
 
       const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-      const pageW = 210, pageH = 297, margin = 10;
-      let w = pageW - margin * 2;
+      const pageW = 210, pageH = 297;
+      const marginX = 6, marginTop = 8, marginBottom = 6; // small margins = the form fills more of the page
+      let w = pageW - marginX * 2;
       let h = (canvas.height * w) / canvas.width;
-      if (h > pageH - margin * 2) { // keep it on one page
-        h = pageH - margin * 2;
+      const maxH = pageH - marginTop - marginBottom;
+      if (h > maxH) { // still keep it on one page
+        h = maxH;
         w = (canvas.width * h) / canvas.height;
       }
-      pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", (pageW - w) / 2, margin, w, h);
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", (pageW - w) / 2, marginTop, w, h);
       pdf.save(`${fileTitle()}.pdf`);
     } catch (err) {
       console.error("PDF ERROR:", err);
