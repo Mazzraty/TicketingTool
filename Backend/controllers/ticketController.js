@@ -10,6 +10,7 @@ import { ticketUserEmail } from "../utils/ticketUserEmail.js";
 import { ticketResolvedEmail } from "../utils/ticketResolvedEmail.js";
 import Notification from "../models/notifcationSchema.js";
 import { generateTicketNumber } from "../utils/generateTicketNumber.js";
+import { buildSla, SLA_POLICY } from "../utils/slaPolicy.js";
 
 /* ======================================================
    HELPERS
@@ -49,6 +50,25 @@ const invalidId = (res) =>
 
 const accessDenied = (res) =>
   res.status(403).json({ success: false, message: "Access denied" });
+
+// Self-heal: if a ticket has no SLA deadlines (e.g. manual tickets created
+// before the fix), fill them in from its creation time + priority policy.
+// Only missing fields are touched; existing values are preserved.
+const ensureSla = (ticket) => {
+  const base = buildSla(ticket.priority, ticket.createdAt || new Date());
+
+  if (!ticket.sla) {
+    ticket.sla = base;
+    return;
+  }
+  if (!ticket.sla.priority) ticket.sla.priority = base.priority;
+  if (!ticket.sla.firstResponseDue) {
+    ticket.sla.firstResponseDue = base.firstResponseDue;
+  }
+  if (!ticket.sla.resolutionDue) {
+    ticket.sla.resolutionDue = base.resolutionDue;
+  }
+};
 
 /* ======================================================
    ✅ CREATE TICKET
@@ -136,18 +156,6 @@ export const createTicket = async (req, res) => {
       "General";
 
     // ==================================================
-    // SLA POLICY
-    // ==================================================
-    const slaPolicy = {
-      Low: { firstResponse: 8, resolution: 72 },
-      Medium: { firstResponse: 4, resolution: 48 },
-      High: { firstResponse: 2, resolution: 24 },
-      Critical: { firstResponse: 0.5, resolution: 8 },
-    };
-
-    const policy = slaPolicy[priority] || slaPolicy.Low;
-
-    // ==================================================
     // ATTACHMENTS
     // ==================================================
     const attachments = (req.files || []).map((file) => file.path);
@@ -188,24 +196,8 @@ export const createTicket = async (req, res) => {
         escalatedAt: null,
       },
 
-      // SLA
-      sla: {
-        priority,
-        firstResponseDue: new Date(
-          Date.now() + policy.firstResponse * 60 * 60 * 1000
-        ),
-        resolutionDue: new Date(
-          Date.now() + policy.resolution * 60 * 60 * 1000
-        ),
-        firstRespondedAt: null,
-        resolvedAt: null,
-        firstResponseBreached: false,
-        resolutionBreached: false,
-        escalationLevel: 0,
-        escalated: false,
-        escalatedAt: null,
-        status: "Running",
-      },
+      // SLA (shared helper, same as manual tickets)
+      sla: buildSla(priority),
 
       // REVIEW
       review: "",
@@ -549,7 +541,7 @@ export const updateStatus = async (req, res) => {
       complaintDescription,
       repairDate,
       cost,
-      resolvedBy, // "employee:<id>" | "super_admin:<id>"
+      resolvedBy, // "it_support:<id>" | "employee:<id>" | "super_admin:<id>"
     } = req.body;
 
     if (!isValidId(req.params.id)) return invalidId(res);
@@ -581,6 +573,10 @@ export const updateStatus = async (req, res) => {
     }
 
     if (!canAccessTicket(req.user, ticket)) return accessDenied(res);
+
+    // Make sure the ticket has real SLA deadlines before any breach check.
+    // (A null due date would otherwise make every date look "late".)
+    ensureSla(ticket);
 
     ticket.status = status;
 
@@ -749,7 +745,11 @@ export const updateStatus = async (req, res) => {
       if (!ticket.sla.firstRespondedAt) {
         ticket.sla.firstRespondedAt = new Date();
 
-        if (ticket.sla.firstRespondedAt > ticket.sla.firstResponseDue) {
+        // Guard: only a real due date can be breached
+        if (
+          ticket.sla.firstResponseDue &&
+          ticket.sla.firstRespondedAt > ticket.sla.firstResponseDue
+        ) {
           ticket.sla.firstResponseBreached = true;
 
           // capture reason for first-response breach, if provided
@@ -774,7 +774,11 @@ export const updateStatus = async (req, res) => {
         ticket.resolvedAt.getTime() + AUTO_CLOSE_DAYS * 24 * 60 * 60 * 1000
       );
 
-      if (ticket.resolvedAt > ticket.sla.resolutionDue) {
+      // Guard: only a real due date can be breached
+      if (
+        ticket.sla.resolutionDue &&
+        ticket.resolvedAt > ticket.sla.resolutionDue
+      ) {
         ticket.sla.resolutionBreached = true;
         ticket.sla.status = "Breached";
 
@@ -783,6 +787,7 @@ export const updateStatus = async (req, res) => {
           ticket.sla.breachReason = slaBreachReason.trim();
         }
       } else {
+        ticket.sla.resolutionBreached = false;
         ticket.sla.status = "Completed";
       }
     }
@@ -872,7 +877,7 @@ export const updateStatus = async (req, res) => {
     // (update the ticketResolvedEmail template to mention: rate 1-5 stars
     //  or reopen within 7 days, otherwise the ticket closes automatically)
     // ============================
-    if (status === "Resolved") {
+    if (status === "Resolved" && ticket.userId) {
       const ticketUser = await User.findById(ticket.userId);
 
       if (ticketUser?.email) {
@@ -1163,6 +1168,8 @@ export const reopenTicket = async (req, res) => {
         message: "Only resolved or closed tickets can be reopened",
       });
     }
+
+    ensureSla(ticket);
 
     ticket.status = "Open";
     ticket.reopened = true;
@@ -1668,6 +1675,10 @@ export const createManualTicket = async (req, res) => {
     // Generate ticket number for manual tickets as well
     const ticketNumber = await generateTicketNumber(companyId, companyCode);
 
+    // Normalise priority and build the SLA from it
+    const finalPriority = SLA_POLICY[priority] ? priority : "Low";
+    const attachments = (req.files || []).map((file) => file.path);
+
     const ticket = await Ticket.create({
       // COMPANY
       companyId,
@@ -1682,9 +1693,11 @@ export const createManualTicket = async (req, res) => {
       // (e.g. outside-company requesters have no employee record)
       department: employeeDepartment || department?.trim() || "General",
       relatedTo: relatedTo || "Others",
+      attachments,
 
-      // PRIORITY
-      priority: priority || "Low",
+      // PRIORITY + SLA (manual tickets are tracked just like portal tickets)
+      priority: finalPriority,
+      sla: buildSla(finalPriority),
 
       // STATUS
       status: "Open",
@@ -1771,6 +1784,8 @@ export const escalateTicket = async (req, res) => {
     }
 
     if (!canAccessTicket(req.user, ticket)) return accessDenied(res);
+
+    ensureSla(ticket);
 
     ticket.assignedRole = "super_admin";
 
@@ -1915,25 +1930,26 @@ export const updateTicketPriority = async (req, res) => {
 
     // Recompute whichever SLA legs haven't been hit yet, based on the new
     // priority's policy, anchored to the ticket's original creation time.
-    const slaPolicy = {
-      Low: { firstResponse: 8, resolution: 72 },
-      Medium: { firstResponse: 4, resolution: 48 },
-      High: { firstResponse: 2, resolution: 24 },
-      Critical: { firstResponse: 0.5, resolution: 8 },
-    };
-    const policy = slaPolicy[priority] || slaPolicy.Low;
+    // buildSla() also guarantees the due dates exist for older tickets.
+    const fresh = buildSla(priority, ticket.createdAt);
 
-    if (!ticket.sla.firstRespondedAt) {
-      ticket.sla.firstResponseDue = new Date(
-        ticket.createdAt.getTime() + policy.firstResponse * 60 * 60 * 1000
-      );
+    if (!ticket.sla) {
+      ticket.sla = fresh;
+    } else {
+      if (!ticket.sla.firstRespondedAt) {
+        ticket.sla.firstResponseDue = fresh.firstResponseDue;
+      } else if (!ticket.sla.firstResponseDue) {
+        ticket.sla.firstResponseDue = fresh.firstResponseDue;
+      }
+
+      if (!ticket.sla.resolvedAt) {
+        ticket.sla.resolutionDue = fresh.resolutionDue;
+      } else if (!ticket.sla.resolutionDue) {
+        ticket.sla.resolutionDue = fresh.resolutionDue;
+      }
+
+      ticket.sla.priority = priority;
     }
-    if (!ticket.sla.resolvedAt) {
-      ticket.sla.resolutionDue = new Date(
-        ticket.createdAt.getTime() + policy.resolution * 60 * 60 * 1000
-      );
-    }
-    ticket.sla.priority = priority;
 
     ticket.statusHistory.push({
       status: ticket.status,
