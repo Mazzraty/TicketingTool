@@ -31,6 +31,7 @@ import CreateManualTicket from "../pages/itSupport/CreateManualTicket.jsx";
 import TaskManagement from "../pages/TaskManger.jsx";
 import AssetForms from "../pages/AssetForms.jsx"; // IT asset issuance / handover forms
 import useAssetFormsAccess from "../hooks/UseAssetFormAccess.jsx";
+import AdminRouteBoard from "../pages/AdminRouteBoard.jsx";
 // LAYOUTS
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import Layout from "../layouts/MainLayout.jsx";
@@ -169,7 +170,10 @@ export default function AppRoutes() {
             path="/admin/assets"
             element={<AdminAssets />}
           />
-
+          <Route
+            path="/admin/routes"
+            element={<AdminRouteBoard />}
+          />
           <Route
             path="/admin/assets/history"
             element={<AssetHistoryPage />}

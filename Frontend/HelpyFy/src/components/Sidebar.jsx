@@ -22,6 +22,7 @@ import {
   Tablet,
   Upload,
   FileText,
+  Route as RouteIcon, // NEW: Routes page icon
 } from "lucide-react";
 
 /* tokens
@@ -48,9 +49,12 @@ export default function Sidebar({ collapsed, setCollapsed }) {
     { to: "/admin/assets/upload-excel", icon: Upload, label: "Employee Upload" },
   ];
 
+  // assetChildren is only rendered for super_admin and it_support,
+  // so the Routes link is visible to those two roles only
   const assetChildren = [
     { to: "/admin/assets/fiori", icon: LayoutDashboard, label: "Asset Dashboard" },
     { to: "/admin/assets", icon: Package, label: "Asset Management" },
+    { to: "/admin/routes", icon: RouteIcon, label: "Routes" }, // NEW
     { to: "/admin/assets/history", icon: History, label: "Asset History" },
     ...(formsAllowed ? [{ to: "/admin/assets/forms", icon: FileText, label: "Asset Forms" }] : []),
     { to: "/admin/assets/upload-printer", icon: Printer, label: "Upload Printer" },
