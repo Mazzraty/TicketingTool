@@ -16,6 +16,7 @@ import {
   Printer,
   Smartphone,
   CheckCircle2,
+  Copy,
 } from "lucide-react";
 
 /* ============================================================
@@ -62,6 +63,25 @@ const personOf = (a) => ({
   name: a?.employee?.name || a?.salesmanName || "",
   code: a?.employee?.staffCode || a?.salesmanCode || "",
 });
+
+// unique salesmen on a route (printer + HHT are usually the same person)
+const routePeople = (r) => {
+  const seen = new Map();
+  [...(r.printers || []), ...(r.hhts || [])].forEach((a) => {
+    const { name, code } = personOf(a);
+    if (!name && !code) return;
+    const key = code || name;
+    if (!seen.has(key)) seen.set(key, { name, code });
+  });
+  return [...seen.values()];
+};
+
+const copyText = (text, label) => {
+  navigator.clipboard
+    ?.writeText(String(text))
+    .then(() => toast.success(`${label} copied`))
+    .catch(() => toast.error("Copy failed"));
+};
 
 // one source of truth for badge, stat cards, list filter and export
 const routeStatus = (r) => {
@@ -115,7 +135,7 @@ function StatusBadge({ route }) {
 function Avatar({ name }) {
   return (
     <span
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
       style={{ backgroundColor: avatarColor(name) }}
     >
       {initials(name)}
@@ -203,31 +223,88 @@ function StatCard({ label, value, icon: Icon, accent, onClick, active, hint }) {
   );
 }
 
-// One printer / HHT entry inside a table cell.
-// Route comes from the Asset; the person is the employee on the active assignment.
-function AssetCell({ items }) {
+function RouteChip({ code }) {
+  return (
+    <span className="inline-flex h-6 items-center rounded-[3px] bg-[#DEEBFF] px-2 font-mono text-[13px] font-bold text-[#0747A6]">
+      {code}
+    </span>
+  );
+}
+
+// Salesman column: one person for the whole route
+function PeopleCell({ people }) {
+  if (people.length === 0) {
+    return <span className="text-xs text-[#97A0AF]">Unassigned</span>;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {people.map((p) => (
+        <div key={p.code || p.name} className="flex items-center gap-2.5">
+          <Avatar name={p.name || p.code} />
+          <div className="min-w-0 leading-4">
+            <p className="truncate text-[13px] font-medium text-[#172B4D]">
+              {tidy(p.name) || "—"}
+            </p>
+            {p.code && <p className="text-xs text-[#6B778C]">Staff {p.code}</p>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// One printer / HHT entry. Route comes from the Asset;
+// the person is the employee on the active assignment.
+function AssetCell({ items, icon: Icon, showPerson }) {
   if (!items || items.length === 0) {
-    return <span className="text-xs font-medium text-[#BF2600]">Not assigned</span>;
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#BF2600]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#DE350B]" />
+        Not assigned
+      </span>
+    );
   }
   return (
     <div className="flex flex-col gap-3">
       {items.map((a) => {
-        const { name, code } = personOf(a);
+        const { name } = personOf(a);
         return (
           <div key={a._id} className="flex items-start gap-2.5">
-            <Avatar name={name || a.assetCode} />
-            <div className="flex flex-col gap-0.5 leading-4">
-              <span className="text-[13px] font-medium text-[#172B4D]">
-                <span className="font-mono">{a.assetCode}</span>
-                {a.model && <span className="font-normal text-[#6B778C]"> · {a.model}</span>}
-              </span>
-              <span className="text-xs text-[#5E6C84]">
-                Serial no:{" "}
-                <span className="font-mono text-[#42526E]">{a.serialNumber || "—"}</span>
-              </span>
-              <span className="text-xs text-[#5E6C84]">
-                {name ? `${tidy(name)}${code ? ` (${code})` : ""}` : "Not assigned to anyone"}
-              </span>
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] bg-[#F4F5F7] text-[#6B778C]">
+              <Icon size={14} />
+            </span>
+            <div className="min-w-0 leading-5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-[13px] font-semibold text-[#172B4D]">
+                  {a.assetCode}
+                </span>
+                {a.model && (
+                  <span className="rounded-[3px] bg-[#F4F5F7] px-1.5 text-[11px] font-medium leading-4 text-[#5E6C84]">
+                    {a.model}
+                  </span>
+                )}
+              </div>
+
+              {a.serialNumber ? (
+                <button
+                  type="button"
+                  onClick={() => copyText(a.serialNumber, "Serial number")}
+                  title="Copy serial number"
+                  className="group/sn inline-flex items-center gap-1 rounded-[3px] text-xs text-[#6B778C] hover:text-[#0052CC] focus:outline-none focus:ring-2 focus:ring-[#4C9AFF]"
+                >
+                  <span>S/N</span>
+                  <span className="font-mono text-[#42526E] group-hover/sn:text-[#0052CC]">
+                    {a.serialNumber}
+                  </span>
+                  <Copy size={11} className="opacity-0 transition-opacity group-hover/sn:opacity-100" />
+                </button>
+              ) : (
+                <p className="text-xs text-[#97A0AF]">No serial number</p>
+              )}
+
+              {showPerson && name && (
+                <p className="text-xs text-[#6B778C]">{tidy(name)}</p>
+              )}
             </div>
           </div>
         );
@@ -482,7 +559,7 @@ export default function AdminRouteBoard() {
       active ? "bg-[#DEEBFF] text-[#0052CC]" : "text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]"
     }`;
 
-  const COLS = 5;
+  const COLS = 6;
   const lastNo = routes.length ? routes[routes.length - 1].routeNumber : null;
 
   return (
@@ -568,7 +645,7 @@ export default function AdminRouteBoard() {
                 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B778C]"
               />
               <input
-                placeholder="Search by route, asset or salesman"
+                placeholder="Search route, salesman, asset code or serial no"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -672,10 +749,10 @@ export default function AdminRouteBoard() {
 
           {/* TABLE */}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] border-collapse text-sm">
+            <table className="w-full min-w-[1040px] border-collapse text-sm">
               <thead>
-                <tr className="border-b-2 border-[#DFE1E6] text-left">
-                  {["Route", "Printer", "HHT", "Status", ""].map((h, i) => (
+                <tr className="border-b-2 border-[#DFE1E6] bg-[#FAFBFC] text-left">
+                  {["Route", "Salesman", "Printer", "HHT", "Status", ""].map((h, i) => (
                     <th key={i} className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
                       {h}
                     </th>
@@ -721,36 +798,42 @@ export default function AdminRouteBoard() {
                     </td>
                   </tr>
                 ) : (
-                  paginated.map((r) => (
-                    <tr
-                      key={r._id}
-                      className="group border-b border-[#DFE1E6] align-top transition-colors hover:bg-[#F4F5F7]"
-                    >
-                      <td className="px-4 py-3">
-                        <span className="font-mono text-[13px] font-semibold text-[#172B4D]">
-                          {r.routeCode}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <AssetCell items={r.printers} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <AssetCell items={r.hhts} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge route={r} />
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <button
-                          onClick={() => setDeleteTarget(r)}
-                          className={`${btnSubtle} hover:!bg-[#FFEBE6] hover:!text-[#BF2600]`}
-                        >
-                          <Trash2 size={14} />
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  paginated.map((r) => {
+                    const people = routePeople(r);
+                    const multi = people.length > 1;
+                    return (
+                      <tr
+                        key={r._id}
+                        className="group border-b border-[#DFE1E6] align-top transition-colors hover:bg-[#F7F8F9]"
+                      >
+                        <td className="px-4 py-3.5">
+                          <RouteChip code={r.routeCode} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <PeopleCell people={people} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <AssetCell items={r.printers} icon={Printer} showPerson={multi} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <AssetCell items={r.hhts} icon={Smartphone} showPerson={multi} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <StatusBadge route={r} />
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => setDeleteTarget(r)}
+                            title={`Delete ${r.routeCode}`}
+                            aria-label={`Delete ${r.routeCode}`}
+                            className={`${btnSubtle} !w-8 !px-0 opacity-50 hover:!bg-[#FFEBE6] hover:!text-[#BF2600] hover:opacity-100 focus:opacity-100 group-hover:opacity-100`}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
