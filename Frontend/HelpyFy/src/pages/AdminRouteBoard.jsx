@@ -425,7 +425,7 @@ export default function AdminRouteBoard() {
     try {
       setSeeding(true);
       await api.post("/routes/seed", isSuperAdmin ? { companyId: activeCompanyId } : {});
-      toast.success("Routes RT101 to RT172 created");
+      toast.success("Routes  created");
       loadRoutes();
     } catch (err) {
       toast.error(err.response?.data?.msg || "Failed to create routes");

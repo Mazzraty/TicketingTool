@@ -1528,6 +1528,13 @@ export const deleteTicket = async (req, res) => {
 /* ======================================================
    ✅ CREATE MANUAL TICKET (SUPER ADMIN / IT SUPPORT)
 ====================================================== */
+/* ======================================================
+   ✅ CREATE MANUAL TICKET (SUPER ADMIN / IT SUPPORT)
+   Replace the existing createManualTicket in ticketController.js
+   with this function. Manual tickets do NOT use SLA tracking:
+   no SLA dates are set here, and updateStatus / priority skip SLA
+   for source === "Manual".
+====================================================== */
 export const createManualTicket = async (req, res) => {
   try {
     const {
