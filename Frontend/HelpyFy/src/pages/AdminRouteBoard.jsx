@@ -57,6 +57,12 @@ const tidy = (v) => {
   return v.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
+// Salesman = employee on the active assignment (asset's own fields as fallback)
+const personOf = (a) => ({
+  name: a?.employee?.name || a?.salesmanName || "",
+  code: a?.employee?.staffCode || a?.salesmanCode || "",
+});
+
 // one source of truth for badge, stat cards, list filter and export
 const routeStatus = (r) => {
   const p = r.printers?.length > 0;
@@ -197,29 +203,31 @@ function StatCard({ label, value, icon: Icon, accent, onClick, active, hint }) {
   );
 }
 
-// One printer / HHT entry inside a table cell
+// One printer / HHT entry inside a table cell.
+// Route comes from the Asset; the person is the employee on the active assignment.
 function AssetCell({ items }) {
   if (!items || items.length === 0) {
     return <span className="text-xs font-medium text-[#BF2600]">Not assigned</span>;
   }
   return (
     <div className="flex flex-col gap-2">
-      {items.map((a) => (
-        <div key={a._id} className="flex items-center gap-2.5">
-          <Avatar name={a.salesmanName || a.assetCode} />
-          <div className="flex flex-col leading-4">
-            <span className="text-[13px] font-medium text-[#172B4D]">
-              <span className="font-mono">{a.assetCode}</span>
-              {a.model && <span className="font-normal text-[#6B778C]"> · {a.model}</span>}
-            </span>
-            <span className="text-xs text-[#5E6C84]">
-              {a.salesmanName
-                ? `${tidy(a.salesmanName)}${a.salesmanCode ? ` (${a.salesmanCode})` : ""}`
-                : a.salesmanCode || "No salesman"}
-            </span>
+      {items.map((a) => {
+        const { name, code } = personOf(a);
+        return (
+          <div key={a._id} className="flex items-center gap-2.5">
+            <Avatar name={name || a.assetCode} />
+            <div className="flex flex-col leading-4">
+              <span className="text-[13px] font-medium text-[#172B4D]">
+                <span className="font-mono">{a.assetCode}</span>
+                {a.model && <span className="font-normal text-[#6B778C]"> · {a.model}</span>}
+              </span>
+              <span className="text-xs text-[#5E6C84]">
+                {name ? `${tidy(name)}${code ? ` (${code})` : ""}` : "Not assigned to anyone"}
+              </span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -363,8 +371,10 @@ export default function AdminRouteBoard() {
   };
 
   // ================= COUNTS =================
-  const count = (s) => routes.filter((r) => routeStatus(r) === s).length;
-  const completeCount = useMemo(() => count("complete"), [routes]); // eslint-disable-line
+  const completeCount = useMemo(
+    () => routes.filter((r) => routeStatus(r) === "complete").length,
+    [routes]
+  );
   const noPrinterCount = useMemo(
     () => routes.filter((r) => !r.printers?.length).length,
     [routes]
@@ -392,13 +402,15 @@ export default function AdminRouteBoard() {
       const assets = [...(r.printers || []), ...(r.hhts || [])];
       return (
         r.routeCode.toLowerCase().includes(q) ||
-        assets.some(
-          (a) =>
+        assets.some((a) => {
+          const { name, code } = personOf(a);
+          return (
             a.assetCode?.toLowerCase().includes(q) ||
-            a.salesmanName?.toLowerCase().includes(q) ||
-            a.salesmanCode?.toLowerCase().includes(q) ||
-            a.model?.toLowerCase().includes(q)
-        )
+            a.model?.toLowerCase().includes(q) ||
+            name.toLowerCase().includes(q) ||
+            code.toLowerCase().includes(q)
+          );
+        })
       );
     });
   }, [routes, search, statusFilter]);
@@ -410,7 +422,11 @@ export default function AdminRouteBoard() {
     const names = (items, key) => (items || []).map((a) => a[key] || "").join(", ");
     const salesmen = (items) =>
       (items || [])
-        .map((a) => `${tidy(a.salesmanName || "")} ${a.salesmanCode ? `(${a.salesmanCode})` : ""}`.trim())
+        .map((a) => {
+          const { name, code } = personOf(a);
+          return `${tidy(name)} ${code ? `(${code})` : ""}`.trim();
+        })
+        .filter(Boolean)
         .join(", ");
 
     const rows = filteredRoutes.map((r) => ({

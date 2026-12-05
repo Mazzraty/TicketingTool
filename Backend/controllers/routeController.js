@@ -22,18 +22,39 @@ export const getRoutes = async (req, res) => {
 
     const routes = await Route.find(filter).sort({ routeNumber: 1 }).lean();
 
+    // 1) Assets that have a route set (the Asset is the source of truth)
     const assets = await Asset.find({
       ...filter,
       type: { $in: ["Printer", "HHT"] },
       route: { $exists: true, $ne: "" },
     }).lean();
 
-    // group assets by normalized route
+    // 2) Active assignments for those assets, with the employee (salesman)
+    const assignments = await AssetAssignment.find({
+      ...filter,
+      asset: { $in: assets.map((a) => a._id) },
+      status: "active",
+    })
+      .populate("employee", "name staffCode")
+      .lean();
+
+    const employeeByAsset = new Map();
+    assignments.forEach((a) => {
+      employeeByAsset.set(String(a.asset), a.employee);
+    });
+
+    // 3) Group by normalized route, attach the assigned employee
     const byRoute = {};
     assets.forEach((a) => {
       const key = normalizeRoute(a.route);
       byRoute[key] = byRoute[key] || { printers: [], hhts: [] };
-      (a.type === "Printer" ? byRoute[key].printers : byRoute[key].hhts).push(a);
+
+      const item = {
+        ...a,
+        employee: employeeByAsset.get(String(a._id)) || null,
+      };
+
+      (a.type === "Printer" ? byRoute[key].printers : byRoute[key].hhts).push(item);
     });
 
     const result = routes.map((r) => ({
