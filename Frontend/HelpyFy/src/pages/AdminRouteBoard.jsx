@@ -210,16 +210,20 @@ function AssetCell({ items }) {
     return <span className="text-xs font-medium text-[#BF2600]">Not assigned</span>;
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       {items.map((a) => {
         const { name, code } = personOf(a);
         return (
-          <div key={a._id} className="flex items-center gap-2.5">
+          <div key={a._id} className="flex items-start gap-2.5">
             <Avatar name={name || a.assetCode} />
-            <div className="flex flex-col leading-4">
+            <div className="flex flex-col gap-0.5 leading-4">
               <span className="text-[13px] font-medium text-[#172B4D]">
                 <span className="font-mono">{a.assetCode}</span>
                 {a.model && <span className="font-normal text-[#6B778C]"> · {a.model}</span>}
+              </span>
+              <span className="text-xs text-[#5E6C84]">
+                Serial no:{" "}
+                <span className="font-mono text-[#42526E]">{a.serialNumber || "—"}</span>
               </span>
               <span className="text-xs text-[#5E6C84]">
                 {name ? `${tidy(name)}${code ? ` (${code})` : ""}` : "Not assigned to anyone"}
@@ -274,8 +278,9 @@ export default function AdminRouteBoard() {
         params: isSuperAdmin && companyId && companyId !== "All" ? { companyId } : {},
       });
       setRoutes(res.data);
-    } catch {
-      toast.error("Failed to load routes");
+    } catch (err) {
+      console.error(err.response?.data || err);
+      toast.error(err.response?.data?.msg || "Failed to load routes");
     } finally {
       setLoading(false);
     }
@@ -406,6 +411,7 @@ export default function AdminRouteBoard() {
           const { name, code } = personOf(a);
           return (
             a.assetCode?.toLowerCase().includes(q) ||
+            a.serialNumber?.toLowerCase().includes(q) ||
             a.model?.toLowerCase().includes(q) ||
             name.toLowerCase().includes(q) ||
             code.toLowerCase().includes(q)
@@ -432,9 +438,11 @@ export default function AdminRouteBoard() {
     const rows = filteredRoutes.map((r) => ({
       Route: r.routeCode,
       "Printer Code": names(r.printers, "assetCode"),
+      "Printer Serial No": names(r.printers, "serialNumber"),
       "Printer Model": names(r.printers, "model"),
       "Printer Salesman": salesmen(r.printers),
       "HHT Code": names(r.hhts, "assetCode"),
+      "HHT Serial No": names(r.hhts, "serialNumber"),
       "HHT Model": names(r.hhts, "model"),
       "HHT IMEI": names(r.hhts, "imei"),
       "HHT Salesman": salesmen(r.hhts),
@@ -443,8 +451,8 @@ export default function AdminRouteBoard() {
 
     const ws = XLSX.utils.json_to_sheet(rows);
     ws["!cols"] = [
-      { wch: 10 }, { wch: 16 }, { wch: 18 }, { wch: 28 },
-      { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 28 }, { wch: 18 },
+      { wch: 10 }, { wch: 16 }, { wch: 20 }, { wch: 18 }, { wch: 28 },
+      { wch: 16 }, { wch: 20 }, { wch: 18 }, { wch: 18 }, { wch: 28 }, { wch: 18 },
     ];
 
     const wb = XLSX.utils.book_new();

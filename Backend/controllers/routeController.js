@@ -29,42 +29,35 @@ export const getRoutes = async (req, res) => {
 
     const routes = await Route.find(filter).sort({ routeNumber: 1 }).lean();
 
-    // 1) Assets that have a route set (the Asset is the source of truth)
-    const assets = await Asset.find({
+    // Only ASSIGNED printers and HHTs: start from active assignments,
+    // then read the route from the assigned asset
+    const assignments = await AssetAssignment.find({
       ...filter,
-      type: { $in: ["Printer", "HHT"] },
-      route: { $exists: true, $ne: "" },
-    }).lean();
+      status: "active",
+    })
+      .populate("asset")
+      .populate("employee", "name staffCode")
+      .lean();
 
-    // 2) Active assignments for those assets, with the employee (salesman)
-    const assignments = assets.length
-      ? await AssetAssignment.find({
-          ...filter,
-          asset: { $in: assets.map((a) => a._id) },
-          status: "active",
-        })
-          .populate("employee", "name staffCode")
-          .lean()
-      : [];
-
-    const employeeByAsset = new Map();
-    assignments.forEach((a) => {
-      employeeByAsset.set(String(a.asset), a.employee || null);
-    });
-
-    // 3) Group by company + normalized route (so companies never mix when
-    //    a super admin views all companies)
     const byRoute = {};
-    assets.forEach((a) => {
-      const key = `${a.companyId}|${normalizeRoute(a.route)}`;
+
+    assignments.forEach((a) => {
+      const asset = a.asset;
+      if (!asset || !["Printer", "HHT"].includes(asset.type)) return;
+
+      const rawRoute = asset.route || a.route; // asset first, assignment copy as fallback
+      if (!rawRoute) return;
+
+      const key = `${a.companyId}|${normalizeRoute(rawRoute)}`;
       byRoute[key] = byRoute[key] || { printers: [], hhts: [] };
 
       const item = {
-        ...a,
-        employee: employeeByAsset.get(String(a._id)) || null,
+        ...asset,
+        employee: a.employee || null,
+        assignedDate: a.assignedDate,
       };
 
-      (a.type === "Printer" ? byRoute[key].printers : byRoute[key].hhts).push(item);
+      (asset.type === "Printer" ? byRoute[key].printers : byRoute[key].hhts).push(item);
     });
 
     const result = routes.map((r) => {
@@ -78,7 +71,7 @@ export const getRoutes = async (req, res) => {
 
     res.json(result);
   } catch (err) {
-    console.error("getRoutes error:", err); // check your server logs for this line
+    console.error("getRoutes error:", err);
     res.status(500).json({ msg: err.message });
   }
 };
