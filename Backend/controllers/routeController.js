@@ -1,6 +1,11 @@
 import Route from "../models/routeSchema.js";
 import Asset from "../models/assetSchema.js";
+import AssetAssignment from "../models/assignmentSchema.js"; // required by getRoutes
+import EmployeeMaster from "../models/employeeMasterSchema.js"; // makes sure populate("employee") is registered
 
+/* =========================
+   HELPERS
+========================= */
 const getCompanyFilter = (user, query = {}) => {
   if (user.role === "super_admin") {
     const id = user.companyId || query.companyId;
@@ -15,7 +20,9 @@ const normalizeRoute = (v = "") => {
   return m ? `RT${parseInt(m[1], 10)}` : String(v).trim().toUpperCase();
 };
 
-/* GET routes in order, with printer + HHT + salesman */
+/* =========================
+   GET ROUTES (in order) with printer + HHT + assigned employee
+========================= */
 export const getRoutes = async (req, res) => {
   try {
     const filter = getCompanyFilter(req.user, req.query);
@@ -30,23 +37,26 @@ export const getRoutes = async (req, res) => {
     }).lean();
 
     // 2) Active assignments for those assets, with the employee (salesman)
-    const assignments = await AssetAssignment.find({
-      ...filter,
-      asset: { $in: assets.map((a) => a._id) },
-      status: "active",
-    })
-      .populate("employee", "name staffCode")
-      .lean();
+    const assignments = assets.length
+      ? await AssetAssignment.find({
+          ...filter,
+          asset: { $in: assets.map((a) => a._id) },
+          status: "active",
+        })
+          .populate("employee", "name staffCode")
+          .lean()
+      : [];
 
     const employeeByAsset = new Map();
     assignments.forEach((a) => {
-      employeeByAsset.set(String(a.asset), a.employee);
+      employeeByAsset.set(String(a.asset), a.employee || null);
     });
 
-    // 3) Group by normalized route, attach the assigned employee
+    // 3) Group by company + normalized route (so companies never mix when
+    //    a super admin views all companies)
     const byRoute = {};
     assets.forEach((a) => {
-      const key = normalizeRoute(a.route);
+      const key = `${a.companyId}|${normalizeRoute(a.route)}`;
       byRoute[key] = byRoute[key] || { printers: [], hhts: [] };
 
       const item = {
@@ -57,20 +67,25 @@ export const getRoutes = async (req, res) => {
       (a.type === "Printer" ? byRoute[key].printers : byRoute[key].hhts).push(item);
     });
 
-    const result = routes.map((r) => ({
-      ...r,
-      printers: byRoute[r.routeCode]?.printers || [],
-      hhts: byRoute[r.routeCode]?.hhts || [],
-    }));
+    const result = routes.map((r) => {
+      const group = byRoute[`${r.companyId}|${r.routeCode}`];
+      return {
+        ...r,
+        printers: group?.printers || [],
+        hhts: group?.hhts || [],
+      };
+    });
 
     res.json(result);
   } catch (err) {
-    console.error(err);
+    console.error("getRoutes error:", err); // check your server logs for this line
     res.status(500).json({ msg: err.message });
   }
 };
 
-/* ADD a new route (when a new RT comes) */
+/* =========================
+   ADD a new route (when a new RT comes)
+========================= */
 export const createRoute = async (req, res) => {
   try {
     const { routeNumber, companyId } = req.body;
@@ -92,16 +107,20 @@ export const createRoute = async (req, res) => {
     });
     res.status(201).json(route);
   } catch (err) {
-    console.error(err);
+    console.error("createRoute error:", err);
     res.status(500).json({ msg: err.message });
   }
 };
 
-/* ONE-TIME: create RT101 to RT172 */
+/* =========================
+   ONE-TIME: create RT101 to RT172
+========================= */
 export const seedRoutes = async (req, res) => {
   try {
     const selectedCompanyId =
-      req.user.role === "super_admin" ? req.user.companyId || req.body.companyId : req.user.companyId;
+      req.user.role === "super_admin"
+        ? req.user.companyId || req.body.companyId
+        : req.user.companyId;
     if (!selectedCompanyId) return res.status(400).json({ msg: "Company is required" });
 
     const ops = [];
@@ -117,11 +136,14 @@ export const seedRoutes = async (req, res) => {
     await Route.bulkWrite(ops);
     res.json({ msg: "Routes RT101 to RT172 ready" });
   } catch (err) {
-    console.error(err);
+    console.error("seedRoutes error:", err);
     res.status(500).json({ msg: err.message });
   }
 };
 
+/* =========================
+   DELETE route
+========================= */
 export const deleteRoute = async (req, res) => {
   try {
     const filter = getCompanyFilter(req.user, req.query);
@@ -129,6 +151,7 @@ export const deleteRoute = async (req, res) => {
     if (!route) return res.status(404).json({ msg: "Route not found" });
     res.json({ msg: "Route deleted" });
   } catch (err) {
+    console.error("deleteRoute error:", err);
     res.status(500).json({ msg: err.message });
   }
 };
