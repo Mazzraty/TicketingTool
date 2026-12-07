@@ -44,6 +44,9 @@ const STATUS_LABELS = {
   under_service: "Under Service",
 };
 
+// statuses where an asset is at a vendor
+const SERVICE_STATUSES = ["under_service", "printer_for_service"];
+
 // Jira lozenge palette
 const STATUS_LOZENGE = {
   available: "bg-[#E3FCEF] text-[#006644]",
@@ -188,11 +191,7 @@ export default function AssetStoreFiori() {
 
       console.log("ASSET RESPONSE:", res.data);
 
-      setAssets(
-        Array.isArray(res.data.assets)
-          ? res.data.assets
-          : []
-      );
+      setAssets(Array.isArray(res.data.assets) ? res.data.assets : []);
     } catch (err) {
       console.error(err);
 
@@ -227,48 +226,40 @@ export default function AssetStoreFiori() {
   /* ================= FILTER ================= */
   const filtered = Array.isArray(assets)
     ? assets.filter((a) => {
-      const type = a.type?.toLowerCase();
-      const selectedFilter = filter?.toLowerCase();
+        const type = a.type?.toLowerCase();
+        const selectedFilter = filter?.toLowerCase();
 
-      const matchType =
-        selectedFilter === "all" || type === selectedFilter;
+        const matchType = selectedFilter === "all" || type === selectedFilter;
 
-      const matchStatus =
-        statusFilter === "All" ||
-        a.status?.toLowerCase() === statusFilter.toLowerCase();
+        const matchStatus =
+          statusFilter === "All" ||
+          a.status?.toLowerCase() === statusFilter.toLowerCase();
 
-      const text = search.toLowerCase();
+        const text = search.toLowerCase();
 
-      const matchSearch =
-        a.assetCode?.toLowerCase().includes(text) ||
-        a.model?.toLowerCase().includes(text) ||
-        a.serialNumber?.toLowerCase().includes(text) ||
-        a.salesmanName?.toLowerCase().includes(text) ||
-        a.salesmanCode?.toLowerCase().includes(text);
+        const matchSearch =
+          a.assetCode?.toLowerCase().includes(text) ||
+          a.model?.toLowerCase().includes(text) ||
+          a.serialNumber?.toLowerCase().includes(text) ||
+          a.salesmanName?.toLowerCase().includes(text) ||
+          a.salesmanCode?.toLowerCase().includes(text) ||
+          a.vendorName?.toLowerCase().includes(text);
 
-      return matchType && matchStatus && matchSearch;
-    })
+        return matchType && matchStatus && matchSearch;
+      })
     : [];
 
   /* ================= KPI ================= */
   const total = assets.length;
 
-  const laptop = assets.filter(
-    (a) => a.type === "Laptop"
-  ).length;
-  const mobile = assets.filter(
-    (a) => a.type === "Mobile"
-  ).length;
-  const printer = assets.filter(
-    (a) => a.type === "Printer"
-  ).length;
-
-  const hht = assets.filter(
-    (a) => a.type === "HHT"
-  ).length;
+  const laptop = assets.filter((a) => a.type === "Laptop").length;
+  const mobile = assets.filter((a) => a.type === "Mobile").length;
+  const printer = assets.filter((a) => a.type === "Printer").length;
+  const hht = assets.filter((a) => a.type === "HHT").length;
 
   /* ================= TABLE CONTROL ================= */
   const showHHTFields = filter === "HHT";
+  const showVendorCol = SERVICE_STATUSES.includes(statusFilter);
 
   /* ================= CURRENT USER ================= */
   const getCurrentUser = (asset) => {
@@ -320,10 +311,7 @@ export default function AssetStoreFiori() {
   /* ================= UPDATE ================= */
   const updateAsset = async () => {
     try {
-      await api.put(
-        `/assets/${selected._id}`,
-        selected
-      );
+      await api.put(`/assets/${selected._id}`, selected);
 
       toast.success("Asset Updated");
 
@@ -333,18 +321,13 @@ export default function AssetStoreFiori() {
     } catch (err) {
       console.error(err);
 
-      toast.error(
-        err.response?.data?.msg ||
-        "Update failed"
-      );
+      toast.error(err.response?.data?.msg || "Update failed");
     }
   };
 
   /* ================= DELETE ================= */
   const deleteAsset = async (id) => {
-    const confirmDelete = window.confirm(
-      "Delete this asset?"
-    );
+    const confirmDelete = window.confirm("Delete this asset?");
 
     if (!confirmDelete) return;
 
@@ -357,12 +340,11 @@ export default function AssetStoreFiori() {
     } catch (err) {
       console.error(err);
 
-      toast.error(
-        err.response?.data?.msg ||
-        "Delete failed"
-      );
+      toast.error(err.response?.data?.msg || "Delete failed");
     }
   };
+
+  /* ================= EXPORT ================= */
   const exportToExcel = () => {
     const exportData = filtered.map((a) => ({
       AssetCode: a.assetCode,
@@ -379,6 +361,7 @@ export default function AssetStoreFiori() {
           under_service: "Under Service",
         }[a.status] || a.status,
 
+      Vendor: a.vendorName || "",
       SalesmanName: a.salesmanName || "",
       SalesmanCode: a.salesmanCode || "",
       Route: a.route || "",
@@ -392,11 +375,7 @@ export default function AssetStoreFiori() {
 
     const workbook = XLSX.utils.book_new();
 
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      "Assets"
-    );
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Assets");
 
     XLSX.writeFile(
       workbook,
@@ -469,7 +448,7 @@ export default function AssetStoreFiori() {
               />
               <input
                 className={`${inputCls} pl-8`}
-                placeholder="Search asset / serial / salesman..."
+                placeholder="Search asset / serial / salesman / vendor..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -532,8 +511,9 @@ export default function AssetStoreFiori() {
 
           {/* EXPANDABLE FILTER AREA */}
           <div
-            className={`grid transition-all duration-300 ease-in-out ${showFilters ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-              }`}
+            className={`grid transition-all duration-300 ease-in-out ${
+              showFilters ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+            }`}
           >
             <div className="overflow-hidden">
               <div className="space-y-4 border-b border-[#DFE1E6] bg-[#FAFBFC] px-4 py-4">
@@ -625,6 +605,12 @@ export default function AssetStoreFiori() {
                     Status
                   </th>
 
+                  {showVendorCol && (
+                    <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
+                      Vendor
+                    </th>
+                  )}
+
                   <th className="px-4 py-2.5 text-right text-xs font-semibold text-[#5E6C84]">
                     Actions
                   </th>
@@ -634,7 +620,10 @@ export default function AssetStoreFiori() {
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={columnCount + 1} className="px-4 py-16 text-center">
+                    <td
+                      colSpan={columnCount + 1 + (showVendorCol ? 1 : 0)}
+                      className="px-4 py-16 text-center"
+                    >
                       <div className="flex flex-col items-center gap-1 text-[#5E6C84]">
                         <Inbox size={32} className="text-[#97A0AF]" />
                         <p className="mt-1 text-base font-medium text-[#172B4D]">
@@ -660,8 +649,9 @@ export default function AssetStoreFiori() {
 
                         <td className="px-4 py-2.5">
                           <span
-                            className={`inline-block rounded-[3px] px-1.5 py-0.5 text-xs font-medium ${TYPE_TAG[a.type] || "bg-[#DFE1E6] text-[#42526E]"
-                              }`}
+                            className={`inline-block rounded-[3px] px-1.5 py-0.5 text-xs font-medium ${
+                              TYPE_TAG[a.type] || "bg-[#DFE1E6] text-[#42526E]"
+                            }`}
                           >
                             {a.type}
                           </span>
@@ -706,12 +696,29 @@ export default function AssetStoreFiori() {
 
                         <td className="px-4 py-2.5">
                           <span
-                            className={`inline-block rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase leading-4 tracking-wide ${STATUS_LOZENGE[a.status] || "bg-[#DFE1E6] text-[#42526E]"
-                              }`}
+                            className={`inline-block rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase leading-4 tracking-wide ${
+                              STATUS_LOZENGE[a.status] || "bg-[#DFE1E6] text-[#42526E]"
+                            }`}
                           >
                             {STATUS_LABELS[a.status] || a.status}
                           </span>
+
+                          {/* vendor under the badge (hidden when the dedicated Vendor column is shown) */}
+                          {!showVendorCol && a.vendorName && (
+                            <p className="mt-1 text-xs text-[#5E6C84]">
+                              Vendor:{" "}
+                              <span className="font-medium text-[#172B4D]">
+                                {a.vendorName}
+                              </span>
+                            </p>
+                          )}
                         </td>
+
+                        {showVendorCol && (
+                          <td className="px-4 py-2.5 text-[#42526E]">
+                            {a.vendorName || "-"}
+                          </td>
+                        )}
 
                         <td className="px-4 py-2.5">
                           <div className="flex items-center justify-end gap-1">
@@ -810,34 +817,34 @@ export default function AssetStoreFiori() {
                   {(selected.type === "Laptop" ||
                     selected.type === "Mobile" ||
                     selected.type === "Printer") && (
-                      <>
-                        <Field label="Model">
-                          <input
-                            className={inputCls}
-                            value={selected.model || ""}
-                            onChange={(e) =>
-                              setSelected({
-                                ...selected,
-                                model: e.target.value,
-                              })
-                            }
-                          />
-                        </Field>
+                    <>
+                      <Field label="Model">
+                        <input
+                          className={inputCls}
+                          value={selected.model || ""}
+                          onChange={(e) =>
+                            setSelected({
+                              ...selected,
+                              model: e.target.value,
+                            })
+                          }
+                        />
+                      </Field>
 
-                        <Field label="Serial number">
-                          <input
-                            className={inputCls}
-                            value={selected.serialNumber || ""}
-                            onChange={(e) =>
-                              setSelected({
-                                ...selected,
-                                serialNumber: e.target.value,
-                              })
-                            }
-                          />
-                        </Field>
-                      </>
-                    )}
+                      <Field label="Serial number">
+                        <input
+                          className={inputCls}
+                          value={selected.serialNumber || ""}
+                          onChange={(e) =>
+                            setSelected({
+                              ...selected,
+                              serialNumber: e.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                    </>
+                  )}
 
                   {selected.type === "Printer" && (
                     <>
@@ -964,12 +971,27 @@ export default function AssetStoreFiori() {
                       <option value="available">Available</option>
                       <option value="assigned">Assigned</option>
                       <option value="damaged">Damaged</option>
-                      <option value="printer_for_service">
-                        For Service
-                      </option>
+                      <option value="printer_for_service">For Service</option>
                       <option value="under_service">Under Service</option>
                     </SelectBox>
                   </Field>
+
+                  {/* VENDOR — only while the asset is at a service status */}
+                  {SERVICE_STATUSES.includes(selected.status) && (
+                    <Field label="Vendor name" className="md:col-span-2">
+                      <input
+                        className={inputCls}
+                        placeholder="Enter vendor / service center name"
+                        value={selected.vendorName || ""}
+                        onChange={(e) =>
+                          setSelected({
+                            ...selected,
+                            vendorName: e.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  )}
 
                   {selected?.type === "Laptop" && (
                     <div className="md:col-span-2">

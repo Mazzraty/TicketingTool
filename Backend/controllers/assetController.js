@@ -1,7 +1,7 @@
 import Asset from "../models/assetSchema.js";
 import EmployeeMaster from "../models/employeeMasterSchema.js";
 import AssetAssignment from "../models/assignmentSchema.js";
-import Ticket from "../models/ticketSchema.js"
+import Ticket from "../models/ticketSchema.js";
 
 /* =========================
    HELPER: COMPANY FILTER
@@ -16,6 +16,16 @@ const getCompanyFilter = (user, query = {}) => {
   }
   return { companyId: user.companyId };
 };
+
+/* =========================
+   HELPERS: SERVICE / VENDOR
+   - current vendor = latest repairHistory entry
+     that has not been returned yet
+========================= */
+const SERVICE_STATUSES = ["under_service", "printer_for_service"];
+
+const getOpenRepair = (asset) =>
+  [...(asset.repairHistory || [])].reverse().find((r) => !r.returnedDate);
 
 /* =========================
    ➕ CREATE ASSET
@@ -35,7 +45,7 @@ export const createAsset = async (req, res) => {
       imei,
       simNumber,
       notes,
-      companyId, // <-- NEW
+      companyId,
     } = req.body;
 
     if (!assetCode) {
@@ -103,11 +113,10 @@ export const createAsset = async (req, res) => {
       simNumber,
       notes,
 
-      companyId: selectedCompanyId, // <-- IMPORTANT
+      companyId: selectedCompanyId,
     });
 
     res.status(201).json(asset);
-
   } catch (err) {
     console.error(err);
 
@@ -116,6 +125,7 @@ export const createAsset = async (req, res) => {
     });
   }
 };
+
 /* =========================
    📦 GET ALL ASSETS
 ========================= */
@@ -158,6 +168,10 @@ export const getAssets = async (req, res) => {
     const enriched = assets.map((asset) => ({
       ...asset.toObject(),
       employee: map.get(asset._id.toString()) || null,
+      // current vendor, only while the asset is in a service status
+      vendorName: SERVICE_STATUSES.includes(asset.status)
+        ? getOpenRepair(asset)?.vendorName || ""
+        : "",
     }));
 
     res.json({
@@ -224,10 +238,7 @@ export const assignAsset = async (req, res) => {
       assignedBy: req.user?.name || "Admin",
       remarks,
 
-      companyId:
-        asset.companyId ||
-        employee.companyId ||
-        req.user.companyId,
+      companyId: asset.companyId || employee.companyId || req.user.companyId,
     });
 
     asset.status = "assigned";
@@ -304,6 +315,8 @@ export const updateAsset = async (req, res) => {
       return res.status(404).json({ msg: "Asset not found" });
     }
 
+    // vendorName / repairHistory are intentionally NOT here:
+    // vendor is written into repairHistory below
     const allowedFields = [
       "assetCode",
       "type",
@@ -320,11 +333,34 @@ export const updateAsset = async (req, res) => {
       "status",
     ];
 
+    const prevStatus = asset.status;
+
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
         asset[field] = req.body[field];
       }
     });
+
+    if (SERVICE_STATUSES.includes(asset.status)) {
+      const vendorName = (req.body.vendorName || "").trim();
+
+      if (vendorName) {
+        const open = getOpenRepair(asset);
+        if (open) {
+          open.vendorName = vendorName;
+        } else {
+          asset.repairHistory.push({
+            vendorName,
+            sentDate: new Date(),
+            createdBy: req.user?._id,
+          });
+        }
+      }
+    } else if (SERVICE_STATUSES.includes(prevStatus)) {
+      // asset came back from service: close the open repair entry
+      const open = getOpenRepair(asset);
+      if (open) open.returnedDate = new Date();
+    }
 
     await asset.save();
 
@@ -418,12 +454,12 @@ export const getAssetHistory = async (req, res) => {
       .populate("employee")
       .sort({ createdAt: -1 });
 
-    // NEW: vendor/repair records for this asset, pulled from
+    // vendor/repair records for this asset, pulled from
     // resolved tickets rather than duplicated onto the Asset itself
     const repairTickets = await Ticket.find({
       assetId: asset._id,
       resolutionType: "External Vendor",
-      ...filter, // same companyId shape as above
+      ...filter,
     })
       .populate("employeeId", "name staffCode")
       .sort({ "vendorDetails.repairDate": -1 });
@@ -526,5 +562,3 @@ export const updateAssignmentDate = async (req, res) => {
     res.status(500).json({ msg: err.message });
   }
 };
-
-
