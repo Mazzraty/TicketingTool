@@ -536,6 +536,8 @@ export const getResolvers = async (req, res) => {
 
 /* ======================================================
    ✅ UPDATE STATUS (ADMIN)
+   Manual tickets (source === "Manual") have NO SLA tracking, so every
+   SLA calculation below is skipped for them.
 ====================================================== */
 export const updateStatus = async (req, res) => {
   try {
@@ -549,7 +551,7 @@ export const updateStatus = async (req, res) => {
       complaintDescription,
       repairDate,
       cost,
-      resolvedBy, // "employee:<id>" | "super_admin:<id>"
+      resolvedBy, // "it_support:<id>" | "employee:<id>" | "super_admin:<id>"
     } = req.body;
 
     if (!isValidId(req.params.id)) return invalidId(res);
@@ -582,6 +584,9 @@ export const updateStatus = async (req, res) => {
 
     if (!canAccessTicket(req.user, ticket)) return accessDenied(res);
 
+    // ✅ CHANGED: manual tickets have no SLA tracking
+    const isManual = ticket.source === "Manual";
+
     ticket.status = status;
 
     if (typeof resolutionNote === "string" && resolutionNote.trim()) {
@@ -597,7 +602,10 @@ export const updateStatus = async (req, res) => {
       if (typeof resolvedBy === "string" && resolvedBy.includes(":")) {
         const [kind, refId] = resolvedBy.split(":");
 
-        if (!isValidId(refId) || !["it_support", "employee", "super_admin"].includes(kind)) {
+        if (
+          !isValidId(refId) ||
+          !["it_support", "employee", "super_admin"].includes(kind)
+        ) {
           return res.status(400).json({
             success: false,
             message: "Invalid 'solved by' selection",
@@ -745,11 +753,16 @@ export const updateStatus = async (req, res) => {
     if (status === "In Progress") {
       ticket.inProgressAt = new Date();
 
-      // Record first response only once
-      if (!ticket.sla.firstRespondedAt) {
+      // ✅ CHANGED: skip SLA for manual tickets, and never compare
+      // against a null due date (null becomes 0 in a comparison, which
+      // made every ticket look breached)
+      if (!isManual && !ticket.sla.firstRespondedAt) {
         ticket.sla.firstRespondedAt = new Date();
 
-        if (ticket.sla.firstRespondedAt > ticket.sla.firstResponseDue) {
+        if (
+          ticket.sla.firstResponseDue &&
+          ticket.sla.firstRespondedAt > ticket.sla.firstResponseDue
+        ) {
           ticket.sla.firstResponseBreached = true;
 
           // capture reason for first-response breach, if provided
@@ -766,24 +779,30 @@ export const updateStatus = async (req, res) => {
     if (status === "Resolved") {
       ticket.resolvedAt = new Date();
 
-      ticket.sla.resolvedAt = ticket.resolvedAt;
-
       // Start the 7-day auto-close countdown. The employee can rate or
       // reopen during this window; the cron closes the ticket afterwards.
+      // (Applies to every ticket, manual or portal.)
       ticket.autoCloseAt = new Date(
         ticket.resolvedAt.getTime() + AUTO_CLOSE_DAYS * 24 * 60 * 60 * 1000
       );
 
-      if (ticket.resolvedAt > ticket.sla.resolutionDue) {
-        ticket.sla.resolutionBreached = true;
-        ticket.sla.status = "Breached";
+      // ✅ CHANGED: SLA only for non-manual tickets that have a due date
+      if (!isManual) {
+        ticket.sla.resolvedAt = ticket.resolvedAt;
 
-        // only overwrite if a reason was actually provided
-        if (slaBreachReason?.trim()) {
-          ticket.sla.breachReason = slaBreachReason.trim();
+        if (ticket.sla.resolutionDue) {
+          if (ticket.resolvedAt > ticket.sla.resolutionDue) {
+            ticket.sla.resolutionBreached = true;
+            ticket.sla.status = "Breached";
+
+            // only overwrite if a reason was actually provided
+            if (slaBreachReason?.trim()) {
+              ticket.sla.breachReason = slaBreachReason.trim();
+            }
+          } else {
+            ticket.sla.status = "Completed";
+          }
         }
-      } else {
-        ticket.sla.status = "Completed";
       }
     }
 
@@ -831,14 +850,16 @@ export const updateStatus = async (req, res) => {
         ticket.reviewedAt = null;
       }
 
-      // Reset SLA Resolution Status
-      ticket.sla.resolvedAt = null;
-      ticket.sla.resolutionBreached = false;
-      ticket.sla.status = "Running";
+      // ✅ CHANGED: only reset SLA fields on tickets that use SLA
+      if (!isManual) {
+        ticket.sla.resolvedAt = null;
+        ticket.sla.resolutionBreached = false;
+        ticket.sla.status = "Running";
 
-      // clear the old breach reason on reopen since resolution
-      // is being redone from scratch
-      ticket.sla.breachReason = "";
+        // clear the old breach reason on reopen since resolution
+        // is being redone from scratch
+        ticket.sla.breachReason = "";
+      }
 
       // clear who solved it — resolution is being redone
       ticket.resolvedBy = { kind: "", refId: null, name: "", label: "" };
@@ -871,8 +892,9 @@ export const updateStatus = async (req, res) => {
     // EMAIL WHEN RESOLVED
     // (update the ticketResolvedEmail template to mention: rate 1-5 stars
     //  or reopen within 7 days, otherwise the ticket closes automatically)
+    // ✅ CHANGED: only when the ticket has a portal user
     // ============================
-    if (status === "Resolved") {
+    if (status === "Resolved" && ticket.userId) {
       const ticketUser = await User.findById(ticket.userId);
 
       if (ticketUser?.email) {
@@ -1183,6 +1205,7 @@ export const reopenTicket = async (req, res) => {
     }
 
     // reset resolution SLA, same as updateStatus -> Open
+    // (reopenTicket is user-only, so these are portal tickets with SLA)
     ticket.sla.resolvedAt = null;
     ticket.sla.resolutionBreached = false;
     ticket.sla.status = "Running";
@@ -1527,13 +1550,8 @@ export const deleteTicket = async (req, res) => {
 
 /* ======================================================
    ✅ CREATE MANUAL TICKET (SUPER ADMIN / IT SUPPORT)
-====================================================== */
-/* ======================================================
-   ✅ CREATE MANUAL TICKET (SUPER ADMIN / IT SUPPORT)
-   Replace the existing createManualTicket in ticketController.js
-   with this function. Manual tickets do NOT use SLA tracking:
-   no SLA dates are set here, and updateStatus / priority skip SLA
-   for source === "Manual".
+   Manual tickets do NOT use SLA tracking: no SLA dates are set here,
+   and updateStatus / updateTicketPriority skip SLA for source === "Manual".
 ====================================================== */
 export const createManualTicket = async (req, res) => {
   try {
@@ -1707,7 +1725,7 @@ export const createManualTicket = async (req, res) => {
       // OUTSIDE-COMPANY REQUESTER NAME
       externalName: isExternalRequester ? cleanExternalName : "",
 
-      // MANUAL TICKET
+      // MANUAL TICKET (no SLA block on purpose)
       source: "Manual",
       createdByType:
         req.user.role === "super_admin" ? "super_admin" : "it_support",
@@ -1853,6 +1871,14 @@ export const addSlaBreachReason = async (req, res) => {
 
     if (!canAccessTicket(req.user, ticket)) return accessDenied(res);
 
+    // ✅ CHANGED: manual tickets have no SLA, so there is nothing to explain
+    if (ticket.source === "Manual") {
+      return res.status(400).json({
+        success: false,
+        message: "Manual tickets do not have SLA tracking",
+      });
+    }
+
     if (leg === "response") {
       ticket.sla.firstResponseBreachReason = reason.trim();
     } else {
@@ -1920,27 +1946,30 @@ export const updateTicketPriority = async (req, res) => {
 
     ticket.priority = priority;
 
-    // Recompute whichever SLA legs haven't been hit yet, based on the new
-    // priority's policy, anchored to the ticket's original creation time.
-    const slaPolicy = {
-      Low: { firstResponse: 8, resolution: 72 },
-      Medium: { firstResponse: 4, resolution: 48 },
-      High: { firstResponse: 2, resolution: 24 },
-      Critical: { firstResponse: 0.5, resolution: 8 },
-    };
-    const policy = slaPolicy[priority] || slaPolicy.Low;
+    // ✅ CHANGED: manual tickets have no SLA, so don't create due dates
+    // for them. Portal tickets recompute whichever SLA legs haven't been
+    // hit yet, anchored to the ticket's original creation time.
+    if (ticket.source !== "Manual") {
+      const slaPolicy = {
+        Low: { firstResponse: 8, resolution: 72 },
+        Medium: { firstResponse: 4, resolution: 48 },
+        High: { firstResponse: 2, resolution: 24 },
+        Critical: { firstResponse: 0.5, resolution: 8 },
+      };
+      const policy = slaPolicy[priority] || slaPolicy.Low;
 
-    if (!ticket.sla.firstRespondedAt) {
-      ticket.sla.firstResponseDue = new Date(
-        ticket.createdAt.getTime() + policy.firstResponse * 60 * 60 * 1000
-      );
+      if (!ticket.sla.firstRespondedAt) {
+        ticket.sla.firstResponseDue = new Date(
+          ticket.createdAt.getTime() + policy.firstResponse * 60 * 60 * 1000
+        );
+      }
+      if (!ticket.sla.resolvedAt) {
+        ticket.sla.resolutionDue = new Date(
+          ticket.createdAt.getTime() + policy.resolution * 60 * 60 * 1000
+        );
+      }
+      ticket.sla.priority = priority;
     }
-    if (!ticket.sla.resolvedAt) {
-      ticket.sla.resolutionDue = new Date(
-        ticket.createdAt.getTime() + policy.resolution * 60 * 60 * 1000
-      );
-    }
-    ticket.sla.priority = priority;
 
     ticket.statusHistory.push({
       status: ticket.status,

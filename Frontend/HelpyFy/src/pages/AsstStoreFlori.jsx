@@ -238,12 +238,12 @@ export default function AssetStoreFiori() {
               >
                 Cancel
               </button>
-
             </div>
 
           </div>
 
         </div>
+        
       )}
 
     </div>
