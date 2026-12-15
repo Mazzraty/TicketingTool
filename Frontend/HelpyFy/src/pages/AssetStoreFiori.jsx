@@ -40,7 +40,8 @@ const STATUS_LABELS = {
   available: "Available",
   assigned: "Assigned",
   damaged: "Damaged",
-  printer_for_service: "for Service",
+  for_service: "For Service",
+  printer_for_service: "Printer For Service",
   under_service: "Under Service",
 };
 
@@ -52,9 +53,33 @@ const STATUS_LOZENGE = {
   available: "bg-[#E3FCEF] text-[#006644]",
   assigned: "bg-[#DEEBFF] text-[#0747A6]",
   damaged: "bg-[#FFEBE6] text-[#BF2600]",
+  for_service: "bg-[#FFF0B3] text-[#172B4D]",
   printer_for_service: "bg-[#FFF0B3] text-[#172B4D]",
   under_service: "bg-[#EAE6FF] text-[#403294]",
 };
+
+/* ================= CONDITION ================= */
+const CONDITIONS = ["new", "good", "fair", "poor", "damaged"];
+
+const CONDITION_LABELS = {
+  All: "All",
+  new: "New",
+  good: "Good",
+  fair: "Fair",
+  poor: "Poor",
+  damaged: "Damaged",
+};
+
+const CONDITION_LOZENGE = {
+  new: "bg-[#E6FCFF] text-[#008DA6]",
+  good: "bg-[#E3FCEF] text-[#006644]",
+  fair: "bg-[#FFF0B3] text-[#172B4D]",
+  poor: "bg-[#FFE2BD] text-[#974F0C]",
+  damaged: "bg-[#FFEBE6] text-[#BF2600]",
+};
+
+// older records may not have a condition saved yet
+const getCondition = (asset) => asset?.condition || "good";
 
 const TYPE_TAG = {
   Laptop: "bg-[#DEEBFF] text-[#0747A6]",
@@ -166,6 +191,7 @@ export default function AssetStoreFiori() {
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [conditionFilter, setConditionFilter] = useState("All");
   const [showFilters, setShowFilters] = useState(false);
   const [companyFilter, setCompanyFilter] = useState("All"); // super_admin scoping
   const [companies, setCompanies] = useState([]);
@@ -235,6 +261,9 @@ export default function AssetStoreFiori() {
           statusFilter === "All" ||
           a.status?.toLowerCase() === statusFilter.toLowerCase();
 
+        const matchCondition =
+          conditionFilter === "All" || getCondition(a) === conditionFilter;
+
         const text = search.toLowerCase();
 
         const matchSearch =
@@ -245,7 +274,7 @@ export default function AssetStoreFiori() {
           a.salesmanCode?.toLowerCase().includes(text) ||
           a.vendorName?.toLowerCase().includes(text);
 
-        return matchType && matchStatus && matchSearch;
+        return matchType && matchStatus && matchCondition && matchSearch;
       })
     : [];
 
@@ -292,7 +321,11 @@ export default function AssetStoreFiori() {
 
   /* ================= EDIT ================= */
   const openEdit = (asset) => {
-    const updatedAsset = { ...asset };
+    const updatedAsset = {
+      ...asset,
+      condition: getCondition(asset),
+      conditionNotes: asset.conditionNotes || "",
+    };
 
     if (updatedAsset.type === "Laptop") {
       updatedAsset.accessories = {
@@ -352,14 +385,9 @@ export default function AssetStoreFiori() {
       Model: a.model,
       SerialNumber: a.serialNumber,
       CurrentUser: getCurrentUser(a),
-      Status:
-        {
-          available: "Available",
-          assigned: "Assigned",
-          damaged: "Damaged",
-          printer_for_service: "for Service",
-          under_service: "Under Service",
-        }[a.status] || a.status,
+      Status: STATUS_LABELS[a.status] || a.status,
+      Condition: CONDITION_LABELS[getCondition(a)] || getCondition(a),
+      ConditionNotes: a.conditionNotes || "",
 
       Vendor: a.vendorName || "",
       SalesmanName: a.salesmanName || "",
@@ -398,7 +426,9 @@ export default function AssetStoreFiori() {
     </button>
   );
 
-  const columnCount = 6;
+  // Asset code, Type, 2 middle cols, Current user, Status, Condition
+  // (Actions is added separately in the colSpan below)
+  const columnCount = 7;
 
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#172B4D]">
@@ -499,6 +529,7 @@ export default function AssetStoreFiori() {
                   setSearch("");
                   setFilter("All");
                   setStatusFilter("All");
+                  setConditionFilter("All");
                   setCompanyFilter("All");
                 }}
                 className={btnSubtle}
@@ -543,6 +574,7 @@ export default function AssetStoreFiori() {
                       "available",
                       "assigned",
                       "damaged",
+                      "for_service",
                       "printer_for_service",
                       "under_service",
                     ].map((s) => (
@@ -556,13 +588,31 @@ export default function AssetStoreFiori() {
                     ))}
                   </div>
                 </div>
+
+                {/* CONDITION FILTER */}
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-[#5E6C84]">
+                    Condition
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {["All", ...CONDITIONS].map((c) => (
+                      <FilterChip
+                        key={c}
+                        active={conditionFilter === c}
+                        onClick={() => setConditionFilter(c)}
+                      >
+                        {CONDITION_LABELS[c]}
+                      </FilterChip>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
           {/* TABLE */}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] border-collapse text-sm">
+            <table className="w-full min-w-[1000px] border-collapse text-sm">
               <thead>
                 <tr className="border-b-2 border-[#DFE1E6] text-left">
                   <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
@@ -605,6 +655,10 @@ export default function AssetStoreFiori() {
                     Status
                   </th>
 
+                  <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
+                    Condition
+                  </th>
+
                   {showVendorCol && (
                     <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
                       Vendor
@@ -637,6 +691,7 @@ export default function AssetStoreFiori() {
                   filtered.map((a) => {
                     const currentUser = getCurrentUser(a);
                     const assigned = currentUser !== "Not Assigned";
+                    const condition = getCondition(a);
 
                     return (
                       <tr
@@ -710,6 +765,27 @@ export default function AssetStoreFiori() {
                               <span className="font-medium text-[#172B4D]">
                                 {a.vendorName}
                               </span>
+                            </p>
+                          )}
+                        </td>
+
+                        {/* CONDITION */}
+                        <td className="px-4 py-2.5">
+                          <span
+                            className={`inline-block rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase leading-4 tracking-wide ${
+                              CONDITION_LOZENGE[condition] ||
+                              "bg-[#DFE1E6] text-[#42526E]"
+                            }`}
+                          >
+                            {CONDITION_LABELS[condition] || condition}
+                          </span>
+
+                          {a.conditionNotes && (
+                            <p
+                              className="mt-1 max-w-[180px] truncate text-xs text-[#5E6C84]"
+                              title={a.conditionNotes}
+                            >
+                              {a.conditionNotes}
                             </p>
                           )}
                         </td>
@@ -958,7 +1034,7 @@ export default function AssetStoreFiori() {
                     </>
                   )}
 
-                  <Field label="Status" className="md:col-span-2">
+                  <Field label="Status">
                     <SelectBox
                       value={selected.status || ""}
                       onChange={(e) =>
@@ -971,9 +1047,44 @@ export default function AssetStoreFiori() {
                       <option value="available">Available</option>
                       <option value="assigned">Assigned</option>
                       <option value="damaged">Damaged</option>
-                      <option value="printer_for_service">For Service</option>
+                      <option value="for_service">For Service</option>
+                      <option value="printer_for_service">
+                        Printer For Service
+                      </option>
                       <option value="under_service">Under Service</option>
                     </SelectBox>
+                  </Field>
+
+                  <Field label="Condition">
+                    <SelectBox
+                      value={selected.condition || "good"}
+                      onChange={(e) =>
+                        setSelected({
+                          ...selected,
+                          condition: e.target.value,
+                        })
+                      }
+                    >
+                      {CONDITIONS.map((c) => (
+                        <option key={c} value={c}>
+                          {CONDITION_LABELS[c]}
+                        </option>
+                      ))}
+                    </SelectBox>
+                  </Field>
+
+                  <Field label="Condition notes" className="md:col-span-2">
+                    <input
+                      className={inputCls}
+                      placeholder="e.g. Cracked corner, keyboard worn"
+                      value={selected.conditionNotes || ""}
+                      onChange={(e) =>
+                        setSelected({
+                          ...selected,
+                          conditionNotes: e.target.value,
+                        })
+                      }
+                    />
                   </Field>
 
                   {/* VENDOR — only while the asset is at a service status */}

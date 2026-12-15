@@ -1,17 +1,19 @@
 import mongoose from "mongoose";
 
+export const ASSET_CONDITIONS = ["new", "good", "fair", "poor", "damaged"];
+
 const assetSchema = new mongoose.Schema(
   {
-    // 🏢 MULTI-TENANT ISOLATION (NEW)
+    // 🏢 MULTI-TENANT ISOLATION
     companyId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Company",
       required: true,
     },
 
+    // unique per company (see index at the bottom), not globally
     assetCode: {
       type: String,
-      unique: true,
       required: true,
     },
 
@@ -24,18 +26,28 @@ const assetSchema = new mongoose.Schema(
     model: String,
     serialNumber: String,
 
+    // LIFECYCLE: where the asset is
     status: {
       type: String,
       enum: [
         "available",
         "assigned",
-        "damaged",
+        "damaged", // legacy: prefer condition: "damaged"
         "for_service",
         "printer_for_service",
         "under_service",
       ],
       default: "available",
     },
+
+    // PHYSICAL STATE: how the asset is
+    condition: {
+      type: String,
+      enum: ASSET_CONDITIONS,
+      default: "good",
+    },
+    conditionNotes: { type: String, default: "" },
+    conditionUpdatedAt: Date,
 
     accessories: {
       charger: { type: Boolean, default: true },
@@ -59,7 +71,6 @@ const assetSchema = new mongoose.Schema(
 
     notes: String,
 
-
     repairHistory: [
       {
         ticketId: { type: mongoose.Schema.Types.ObjectId, ref: "Ticket" },
@@ -74,8 +85,9 @@ const assetSchema = new mongoose.Schema(
         createdAt: { type: Date, default: Date.now },
       },
     ],
+
     /* =========================
-       NEW FIELDS
+       OTHER FIELDS
     ========================= */
     replacementFor: {
       type: String,
@@ -95,5 +107,10 @@ const assetSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// asset code unique within a company
+// NOTE: if the old global index exists, drop it first:
+//   db.assets.dropIndex("assetCode_1")
+assetSchema.index({ companyId: 1, assetCode: 1 }, { unique: true });
 
 export default mongoose.model("Asset", assetSchema);

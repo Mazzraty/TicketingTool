@@ -4,6 +4,14 @@ import AssetAssignment from "../models/assignmentSchema.js";
 import Ticket from "../models/ticketSchema.js";
 
 /* =========================
+   CONSTANTS
+========================= */
+const CONDITIONS = ["new", "good", "fair", "poor", "damaged"];
+
+// conditions that should send the asset to service on return
+const NEEDS_SERVICE_CONDITIONS = ["poor", "damaged"];
+
+/* =========================
    HELPER: COMPANY FILTER
    - super_admin: sees all companies by default,
      or a single company when ?companyId= is passed
@@ -46,11 +54,19 @@ export const createAsset = async (req, res) => {
       simNumber,
       notes,
       companyId,
+      condition,
+      conditionNotes,
     } = req.body;
 
     if (!assetCode) {
       return res.status(400).json({
         msg: "Asset Code required",
+      });
+    }
+
+    if (condition && !CONDITIONS.includes(condition)) {
+      return res.status(400).json({
+        msg: `Condition must be one of: ${CONDITIONS.join(", ")}`,
       });
     }
 
@@ -103,6 +119,10 @@ export const createAsset = async (req, res) => {
       serialNumber,
       status: "available",
 
+      condition: condition || "good",
+      conditionNotes: conditionNotes || "",
+      conditionUpdatedAt: new Date(),
+
       route,
       salesmanCode,
       salesmanName,
@@ -135,6 +155,7 @@ export const getAssets = async (req, res) => {
 
     if (req.query.type) filter.type = req.query.type;
     if (req.query.status) filter.status = req.query.status;
+    if (req.query.condition) filter.condition = req.query.condition;
 
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
@@ -235,6 +256,9 @@ export const assignAsset = async (req, res) => {
       imei: asset.imei,
       simNumber: asset.simNumber,
 
+      // condition snapshot at the moment of handover
+      assignedCondition: asset.condition,
+
       assignedBy: req.user?.name || "Admin",
       remarks,
 
@@ -256,10 +280,19 @@ export const assignAsset = async (req, res) => {
 
 /* =========================
    🔄 RETURN ASSET
+   - body: { assetCode, remarks, condition?, conditionNotes? }
+   - poor/damaged returns go to "for_service"
+     instead of back into the available pool
 ========================= */
 export const returnAsset = async (req, res) => {
   try {
-    const { assetCode, remarks } = req.body;
+    const { assetCode, remarks, condition, conditionNotes } = req.body;
+
+    if (condition && !CONDITIONS.includes(condition)) {
+      return res.status(400).json({
+        msg: `Condition must be one of: ${CONDITIONS.join(", ")}`,
+      });
+    }
 
     const filter = getCompanyFilter(req.user, req.query);
 
@@ -287,12 +320,29 @@ export const returnAsset = async (req, res) => {
     assignment.returnedBy = req.user?.name || "Admin";
     assignment.remarks = remarks;
 
+    if (condition) {
+      assignment.returnCondition = condition;
+
+      asset.condition = condition;
+      asset.conditionNotes = conditionNotes || "";
+      asset.conditionUpdatedAt = new Date();
+    }
+
     await assignment.save();
 
-    asset.status = "available";
+    asset.status = NEEDS_SERVICE_CONDITIONS.includes(asset.condition)
+      ? "for_service"
+      : "available";
     await asset.save();
 
-    res.json({ msg: "Asset returned successfully" });
+    res.json({
+      msg:
+        asset.status === "for_service"
+          ? "Asset returned and marked for service"
+          : "Asset returned successfully",
+      status: asset.status,
+      condition: asset.condition,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ msg: err.message });
@@ -304,6 +354,12 @@ export const returnAsset = async (req, res) => {
 ========================= */
 export const updateAsset = async (req, res) => {
   try {
+    if (req.body.condition && !CONDITIONS.includes(req.body.condition)) {
+      return res.status(400).json({
+        msg: `Condition must be one of: ${CONDITIONS.join(", ")}`,
+      });
+    }
+
     const filter = getCompanyFilter(req.user, req.query);
 
     const asset = await Asset.findOne({
@@ -331,15 +387,25 @@ export const updateAsset = async (req, res) => {
       "simNumber",
       "notes",
       "status",
+      "condition",
+      "conditionNotes",
     ];
 
     const prevStatus = asset.status;
+    const prevCondition = asset.condition;
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
         asset[field] = req.body[field];
       }
     });
+
+    if (
+      req.body.condition !== undefined &&
+      req.body.condition !== prevCondition
+    ) {
+      asset.conditionUpdatedAt = new Date();
+    }
 
     if (SERVICE_STATUSES.includes(asset.status)) {
       const vendorName = (req.body.vendorName || "").trim();
