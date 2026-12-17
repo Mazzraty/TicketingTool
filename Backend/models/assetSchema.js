@@ -25,7 +25,7 @@ const assetSchema = new mongoose.Schema(
 
     model: String,
     serialNumber: String,
-    purchaseDate: Date,
+    purchaseDate: { type: Date, default: null },
 
     // LIFECYCLE: where the asset is
     status: {

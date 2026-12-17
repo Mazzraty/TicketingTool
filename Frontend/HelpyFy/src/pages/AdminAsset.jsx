@@ -23,6 +23,15 @@ const BTN =
 const BTN_PRIMARY = `${BTN} bg-[#0C66E4] text-white hover:bg-[#0055CC]`;
 const BTN_SUBTLE = `${BTN} bg-[#091E420F] text-[#172B4D] hover:bg-[#091E4224]`;
 
+/* ================= CONDITION ================= */
+const CONDITIONS = [
+  { value: "new", label: "New" },
+  { value: "good", label: "Good" },
+  { value: "fair", label: "Fair" },
+  { value: "poor", label: "Poor" },
+  { value: "damaged", label: "Damaged" },
+];
+
 const Field = ({ label, required, hint, className = "", children }) => (
   <div className={`flex flex-col ${className}`}>
     <label className="mb-1 text-xs font-semibold text-[#44546F]">
@@ -45,6 +54,17 @@ const SelectBox = ({ children, ...props }) => (
       className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#626F86]"
     />
   </div>
+);
+
+const ConditionOptions = ({ emptyLabel }) => (
+  <>
+    <option value="">{emptyLabel}</option>
+    {CONDITIONS.map((c) => (
+      <option key={c.value} value={c.value}>
+        {c.label}
+      </option>
+    ))}
+  </>
 );
 
 const GroupTitle = ({ children }) => (
@@ -94,6 +114,10 @@ export default function AdminAssets() {
 
   const [model, setModel] = useState("");
   const [serialNumber, setSerialNumber] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState("");
+
+  const [condition, setCondition] = useState("");
+  const [conditionNotes, setConditionNotes] = useState("");
 
   const [route, setRoute] = useState("");
   const [salesmanCode, setSalesmanCode] = useState("");
@@ -104,6 +128,10 @@ export default function AdminAssets() {
   const [imei, setImei] = useState("");
   const [simNumber, setSimNumber] = useState("");
   const [notes, setNotes] = useState("");
+
+  // return tab
+  const [returnCondition, setReturnCondition] = useState("");
+  const [returnConditionNotes, setReturnConditionNotes] = useState("");
 
   const [employees, setEmployees] = useState([]);
   const [selectedEmployee, setSelectedEmployee] = useState("");
@@ -152,6 +180,10 @@ export default function AdminAssets() {
 
     setModel("");
     setSerialNumber("");
+    setPurchaseDate("");
+
+    setCondition("");
+    setConditionNotes("");
 
     setRoute("");
     setSalesmanCode("");
@@ -183,6 +215,9 @@ export default function AdminAssets() {
         type,
         model,
         serialNumber,
+        purchaseDate: purchaseDate || null,
+        condition, // "" = not set
+        conditionNotes,
         route,
         salesmanCode,
         salesmanName,
@@ -244,13 +279,22 @@ export default function AdminAssets() {
         return toast.error("Enter asset code");
       }
 
-      await api.post("/assets/return", {
+      const res = await api.post("/assets/return", {
         assetCode,
+        // only sent when chosen; empty keeps the current condition
+        ...(returnCondition
+          ? {
+              condition: returnCondition,
+              conditionNotes: returnConditionNotes,
+            }
+          : {}),
       });
 
-      toast.success("Asset Returned");
+      toast.success(res.data?.msg || "Asset Returned");
 
       setAssetCode("");
+      setReturnCondition("");
+      setReturnConditionNotes("");
     } catch (err) {
       console.error(err);
 
@@ -375,6 +419,39 @@ export default function AdminAssets() {
                           placeholder="Serial Number"
                           value={serialNumber}
                           onChange={(e) => setSerialNumber(e.target.value)}
+                        />
+                      </Field>
+
+                      <Field label="Purchase Date">
+                        <input
+                          type="date"
+                          className={FIELD}
+                          value={purchaseDate}
+                          onChange={(e) => setPurchaseDate(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+
+                  {/* Condition */}
+                  <div className="border-t border-[#EBECF0] pt-5">
+                    <GroupTitle>Condition</GroupTitle>
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      <Field label="Condition">
+                        <SelectBox
+                          value={condition}
+                          onChange={(e) => setCondition(e.target.value)}
+                        >
+                          <ConditionOptions emptyLabel="Not set" />
+                        </SelectBox>
+                      </Field>
+
+                      <Field label="Condition Notes" className="sm:col-span-1 lg:col-span-2">
+                        <input
+                          className={FIELD}
+                          placeholder="e.g. Cracked corner, keyboard worn"
+                          value={conditionNotes}
+                          onChange={(e) => setConditionNotes(e.target.value)}
                         />
                       </Field>
                     </div>
@@ -544,13 +621,35 @@ export default function AdminAssets() {
                   <span className="text-[#C9372C]">*</span>
                 </p>
 
-                <div className="max-w-md">
+                <div className="grid max-w-3xl gap-4 md:grid-cols-3">
                   <Field label="Asset Code" required>
                     <input
                       className={FIELD}
                       placeholder="Asset Code"
                       value={assetCode}
                       onChange={(e) => setAssetCode(e.target.value)}
+                    />
+                  </Field>
+
+                  <Field
+                    label="Condition on return"
+                    hint="Poor or Damaged sends the asset to service instead of available stock."
+                  >
+                    <SelectBox
+                      value={returnCondition}
+                      onChange={(e) => setReturnCondition(e.target.value)}
+                    >
+                      <ConditionOptions emptyLabel="Keep current condition" />
+                    </SelectBox>
+                  </Field>
+
+                  <Field label="Condition Notes">
+                    <input
+                      className={FIELD}
+                      placeholder="e.g. Screen cracked"
+                      value={returnConditionNotes}
+                      onChange={(e) => setReturnConditionNotes(e.target.value)}
+                      disabled={!returnCondition}
                     />
                   </Field>
                 </div>

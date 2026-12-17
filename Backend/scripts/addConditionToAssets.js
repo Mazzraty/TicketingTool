@@ -6,19 +6,11 @@ const run = async () => {
   await mongoose.connect(process.env.MONGO_URI || process.env.MONGODB_URI);
 
   const result = await Asset.collection.updateMany(
-    {
-      $or: [
-        { condition: { $exists: false } },
-        { condition: "good", conditionNotes: "" },
-      ],
-    },
-    {
-      $set: { condition: "", conditionNotes: "" },
-      $unset: { conditionUpdatedAt: "" },
-    }
+    { purchaseDate: { $exists: false } },
+    { $set: { purchaseDate: null } }
   );
 
-  console.log("Assets reset to empty:", result.modifiedCount);
+  console.log("Assets purchaseDate set to null:", result.modifiedCount);
   await mongoose.disconnect();
 };
 
