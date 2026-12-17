@@ -45,6 +45,7 @@ export const createAsset = async (req, res) => {
       type,
       model,
       serialNumber,
+      purchaseDate,
       route,
       salesmanCode,
       salesmanName,
@@ -64,6 +65,7 @@ export const createAsset = async (req, res) => {
       });
     }
 
+    // empty condition is allowed (not set yet)
     if (condition && !CONDITIONS.includes(condition)) {
       return res.status(400).json({
         msg: `Condition must be one of: ${CONDITIONS.join(", ")}`,
@@ -117,11 +119,12 @@ export const createAsset = async (req, res) => {
       type: type || "Laptop",
       model,
       serialNumber,
+      purchaseDate: purchaseDate || null,
       status: "available",
 
-      condition: condition || "good",
+      condition: condition || "",
       conditionNotes: conditionNotes || "",
-      conditionUpdatedAt: new Date(),
+      conditionUpdatedAt: condition ? new Date() : undefined,
 
       route,
       salesmanCode,
@@ -155,7 +158,13 @@ export const getAssets = async (req, res) => {
 
     if (req.query.type) filter.type = req.query.type;
     if (req.query.status) filter.status = req.query.status;
-    if (req.query.condition) filter.condition = req.query.condition;
+
+    // ?condition=none returns assets with no condition set yet
+    if (req.query.condition === "none") {
+      filter.condition = { $in: ["", null] };
+    } else if (req.query.condition) {
+      filter.condition = req.query.condition;
+    }
 
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
@@ -256,8 +265,8 @@ export const assignAsset = async (req, res) => {
       imei: asset.imei,
       simNumber: asset.simNumber,
 
-      // condition snapshot at the moment of handover
-      assignedCondition: asset.condition,
+      // condition snapshot at the moment of handover (may be empty)
+      assignedCondition: asset.condition || "",
 
       assignedBy: req.user?.name || "Admin",
       remarks,
@@ -378,6 +387,7 @@ export const updateAsset = async (req, res) => {
       "type",
       "model",
       "serialNumber",
+      "purchaseDate",
       "route",
       "salesmanCode",
       "salesmanName",
@@ -392,7 +402,7 @@ export const updateAsset = async (req, res) => {
     ];
 
     const prevStatus = asset.status;
-    const prevCondition = asset.condition;
+    const prevCondition = asset.condition || "";
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
@@ -400,11 +410,16 @@ export const updateAsset = async (req, res) => {
       }
     });
 
+    // a cleared date input sends "": store it as null
+    if (req.body.purchaseDate === "") {
+      asset.purchaseDate = null;
+    }
+
     if (
       req.body.condition !== undefined &&
       req.body.condition !== prevCondition
     ) {
-      asset.conditionUpdatedAt = new Date();
+      asset.conditionUpdatedAt = req.body.condition ? new Date() : undefined;
     }
 
     if (SERVICE_STATUSES.includes(asset.status)) {

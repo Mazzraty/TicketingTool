@@ -63,6 +63,7 @@ const CONDITIONS = ["new", "good", "fair", "poor", "damaged"];
 
 const CONDITION_LABELS = {
   All: "All",
+  none: "Not set",
   new: "New",
   good: "Good",
   fair: "Fair",
@@ -78,8 +79,18 @@ const CONDITION_LOZENGE = {
   damaged: "bg-[#FFEBE6] text-[#BF2600]",
 };
 
-// older records may not have a condition saved yet
-const getCondition = (asset) => asset?.condition || "good";
+// empty means "not set yet" (filled in manually)
+const getCondition = (asset) => asset?.condition || "";
+
+// "2026-06-22T00:00:00.000Z" -> "2026-06-22" (for <input type="date">)
+const toDateInput = (v) => (v ? String(v).slice(0, 10) : "");
+
+// display: 22/06/2026
+const formatDate = (v) => {
+  if (!v) return "-";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? "-" : d.toLocaleDateString("en-GB");
+};
 
 const TYPE_TAG = {
   Laptop: "bg-[#DEEBFF] text-[#0747A6]",
@@ -262,7 +273,10 @@ export default function AssetStoreFiori() {
           a.status?.toLowerCase() === statusFilter.toLowerCase();
 
         const matchCondition =
-          conditionFilter === "All" || getCondition(a) === conditionFilter;
+          conditionFilter === "All" ||
+          (conditionFilter === "none"
+            ? !getCondition(a)
+            : getCondition(a) === conditionFilter);
 
         const text = search.toLowerCase();
 
@@ -323,6 +337,7 @@ export default function AssetStoreFiori() {
   const openEdit = (asset) => {
     const updatedAsset = {
       ...asset,
+      purchaseDate: toDateInput(asset.purchaseDate),
       condition: getCondition(asset),
       conditionNotes: asset.conditionNotes || "",
     };
@@ -384,9 +399,12 @@ export default function AssetStoreFiori() {
       Type: a.type,
       Model: a.model,
       SerialNumber: a.serialNumber,
+      PurchaseDate: toDateInput(a.purchaseDate),
       CurrentUser: getCurrentUser(a),
       Status: STATUS_LABELS[a.status] || a.status,
-      Condition: CONDITION_LABELS[getCondition(a)] || getCondition(a),
+      Condition: getCondition(a)
+        ? CONDITION_LABELS[getCondition(a)] || getCondition(a)
+        : "",
       ConditionNotes: a.conditionNotes || "",
 
       Vendor: a.vendorName || "",
@@ -426,9 +444,9 @@ export default function AssetStoreFiori() {
     </button>
   );
 
-  // Asset code, Type, 2 middle cols, Current user, Status, Condition
+  // Asset code, Type, 2 middle cols, Purchase date, Current user, Status, Condition
   // (Actions is added separately in the colSpan below)
-  const columnCount = 7;
+  const columnCount = 8;
 
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#172B4D]">
@@ -595,7 +613,7 @@ export default function AssetStoreFiori() {
                     Condition
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {["All", ...CONDITIONS].map((c) => (
+                    {["All", "none", ...CONDITIONS].map((c) => (
                       <FilterChip
                         key={c}
                         active={conditionFilter === c}
@@ -612,7 +630,7 @@ export default function AssetStoreFiori() {
 
           {/* TABLE */}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] border-collapse text-sm">
+            <table className="w-full min-w-[1100px] border-collapse text-sm">
               <thead>
                 <tr className="border-b-2 border-[#DFE1E6] text-left">
                   <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
@@ -646,6 +664,10 @@ export default function AssetStoreFiori() {
                       </th>
                     </>
                   )}
+
+                  <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
+                    Purchase date
+                  </th>
 
                   <th className="px-4 py-2.5 text-xs font-semibold text-[#5E6C84]">
                     Current user
@@ -736,6 +758,10 @@ export default function AssetStoreFiori() {
                           </>
                         )}
 
+                        <td className="px-4 py-2.5 text-[#42526E]">
+                          {formatDate(a.purchaseDate)}
+                        </td>
+
                         <td className="px-4 py-2.5">
                           {assigned ? (
                             <div className="flex items-center gap-2">
@@ -771,14 +797,18 @@ export default function AssetStoreFiori() {
 
                         {/* CONDITION */}
                         <td className="px-4 py-2.5">
-                          <span
-                            className={`inline-block rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase leading-4 tracking-wide ${
-                              CONDITION_LOZENGE[condition] ||
-                              "bg-[#DFE1E6] text-[#42526E]"
-                            }`}
-                          >
-                            {CONDITION_LABELS[condition] || condition}
-                          </span>
+                          {condition ? (
+                            <span
+                              className={`inline-block rounded-[3px] px-1.5 py-0.5 text-[11px] font-bold uppercase leading-4 tracking-wide ${
+                                CONDITION_LOZENGE[condition] ||
+                                "bg-[#DFE1E6] text-[#42526E]"
+                              }`}
+                            >
+                              {CONDITION_LABELS[condition] || condition}
+                            </span>
+                          ) : (
+                            <span className="text-[#6B778C]">-</span>
+                          )}
 
                           {a.conditionNotes && (
                             <p
@@ -922,6 +952,20 @@ export default function AssetStoreFiori() {
                     </>
                   )}
 
+                  <Field label="Purchase date">
+                    <input
+                      type="date"
+                      className={inputCls}
+                      value={selected.purchaseDate || ""}
+                      onChange={(e) =>
+                        setSelected({
+                          ...selected,
+                          purchaseDate: e.target.value,
+                        })
+                      }
+                    />
+                  </Field>
+
                   {selected.type === "Printer" && (
                     <>
                       <Field label="Route">
@@ -1057,7 +1101,7 @@ export default function AssetStoreFiori() {
 
                   <Field label="Condition">
                     <SelectBox
-                      value={selected.condition || "good"}
+                      value={selected.condition || ""}
                       onChange={(e) =>
                         setSelected({
                           ...selected,
@@ -1065,6 +1109,7 @@ export default function AssetStoreFiori() {
                         })
                       }
                     >
+                      <option value="">Not set</option>
                       {CONDITIONS.map((c) => (
                         <option key={c} value={c}>
                           {CONDITION_LABELS[c]}

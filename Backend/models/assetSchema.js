@@ -25,6 +25,7 @@ const assetSchema = new mongoose.Schema(
 
     model: String,
     serialNumber: String,
+    purchaseDate: Date,
 
     // LIFECYCLE: where the asset is
     status: {
@@ -40,11 +41,11 @@ const assetSchema = new mongoose.Schema(
       default: "available",
     },
 
-    // PHYSICAL STATE: how the asset is
+    // PHYSICAL STATE: how the asset is (empty until set manually)
     condition: {
       type: String,
-      enum: ASSET_CONDITIONS,
-      default: "good",
+      enum: ["", ...ASSET_CONDITIONS],
+      default: "",
     },
     conditionNotes: { type: String, default: "" },
     conditionUpdatedAt: Date,
