@@ -8,6 +8,9 @@ import Ticket from "../models/ticketSchema.js";
 ========================= */
 const CONDITIONS = ["new", "good", "fair", "poor", "damaged"];
 
+// every asset type the system accepts (keep in sync with assetSchema + frontend)
+const TYPES = ["Laptop", "Desktop", "Mobile", "Printer", "HHT"];
+
 // conditions that should send the asset to service on return
 const NEEDS_SERVICE_CONDITIONS = ["poor", "damaged"];
 
@@ -62,6 +65,12 @@ export const createAsset = async (req, res) => {
     if (!assetCode) {
       return res.status(400).json({
         msg: "Asset Code required",
+      });
+    }
+
+    if (type && !TYPES.includes(type)) {
+      return res.status(400).json({
+        msg: `Type must be one of: ${TYPES.join(", ")}`,
       });
     }
 
@@ -217,6 +226,43 @@ export const getAssets = async (req, res) => {
 };
 
 /* =========================
+   📊 ASSET STATS (counts by type)
+   - always counts the full company dataset,
+     independent of pagination
+   - route: GET /assets/stats  (register BEFORE /assets/:id)
+========================= */
+export const getAssetStats = async (req, res) => {
+  try {
+    const filter = getCompanyFilter(req.user, req.query);
+
+    // companyId may be a string; aggregate needs a real ObjectId
+    const mongoose = (await import("mongoose")).default;
+    const match = { ...filter };
+    if (match.companyId) {
+      match.companyId = new mongoose.Types.ObjectId(match.companyId);
+    }
+
+    const rows = await Asset.aggregate([
+      { $match: match },
+      { $group: { _id: "$type", count: { $sum: 1 } } },
+    ]);
+
+    const byType = {};
+    let total = 0;
+
+    rows.forEach((r) => {
+      byType[r._id || "Unknown"] = r.count;
+      total += r.count;
+    });
+
+    res.json({ total, byType });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ msg: err.message });
+  }
+};
+
+/* =========================
    🔥 ASSIGN ASSET
 ========================= */
 export const assignAsset = async (req, res) => {
@@ -363,6 +409,12 @@ export const returnAsset = async (req, res) => {
 ========================= */
 export const updateAsset = async (req, res) => {
   try {
+    if (req.body.type && !TYPES.includes(req.body.type)) {
+      return res.status(400).json({
+        msg: `Type must be one of: ${TYPES.join(", ")}`,
+      });
+    }
+
     if (req.body.condition && !CONDITIONS.includes(req.body.condition)) {
       return res.status(400).json({
         msg: `Condition must be one of: ${CONDITIONS.join(", ")}`,

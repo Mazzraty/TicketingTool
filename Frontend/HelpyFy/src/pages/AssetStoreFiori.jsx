@@ -14,9 +14,11 @@ import {
   Building2,
   Package,
   Laptop,
+  Monitor,
   Smartphone,
   Printer,
   Tablet,
+  HelpCircle,
   Inbox,
 } from "lucide-react";
 
@@ -34,6 +36,14 @@ const btnBase =
 const btnPrimary = `${btnBase} bg-[#0052CC] text-white hover:bg-[#0065FF] active:bg-[#0747A6]`;
 const btnDefault = `${btnBase} bg-[rgba(9,30,66,0.04)] text-[#42526E] hover:bg-[rgba(9,30,66,0.08)] active:bg-[#DEEBFF] active:text-[#0052CC]`;
 const btnSubtle = `${btnBase} bg-transparent text-[#42526E] hover:bg-[rgba(9,30,66,0.08)]`;
+
+/* ================= ASSET TYPES (single source of truth) ================= */
+const ASSET_TYPES = ["Laptop", "Desktop", "Mobile", "Printer", "HHT"];
+
+// types that use the generic Model + Serial fields in the edit modal
+const MODEL_SERIAL_TYPES = ["Laptop", "Desktop", "Mobile", "Printer"];
+
+const normType = (v) => (v || "").toString().trim().toLowerCase();
 
 const STATUS_LABELS = {
   All: "All",
@@ -94,6 +104,7 @@ const formatDate = (v) => {
 
 const TYPE_TAG = {
   Laptop: "bg-[#DEEBFF] text-[#0747A6]",
+  Desktop: "bg-[#FFF0B3] text-[#172B4D]",
   Mobile: "bg-[#E6FCFF] text-[#008DA6]",
   Printer: "bg-[#E3FCEF] text-[#006644]",
   HHT: "bg-[#EAE6FF] text-[#403294]",
@@ -203,6 +214,9 @@ export default function AssetStoreFiori() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [conditionFilter, setConditionFilter] = useState("All");
+  const [purchaseFrom, setPurchaseFrom] = useState(""); // YYYY-MM-DD
+  const [purchaseTo, setPurchaseTo] = useState(""); // YYYY-MM-DD
+  const [noPurchaseDate, setNoPurchaseDate] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [companyFilter, setCompanyFilter] = useState("All"); // super_admin scoping
   const [companies, setCompanies] = useState([]);
@@ -219,14 +233,12 @@ export default function AssetStoreFiori() {
     try {
       const res = await api.get("/assets", {
         params: {
-          limit: 1000,
+          limit: 5000,
           ...(isSuperAdmin && companyId && companyId !== "All"
             ? { companyId }
             : {}),
         },
       });
-
-      console.log("ASSET RESPONSE:", res.data);
 
       setAssets(Array.isArray(res.data.assets) ? res.data.assets : []);
     } catch (err) {
@@ -263,8 +275,8 @@ export default function AssetStoreFiori() {
   /* ================= FILTER ================= */
   const filtered = Array.isArray(assets)
     ? assets.filter((a) => {
-        const type = a.type?.toLowerCase();
-        const selectedFilter = filter?.toLowerCase();
+        const type = normType(a.type);
+        const selectedFilter = normType(filter);
 
         const matchType = selectedFilter === "all" || type === selectedFilter;
 
@@ -278,6 +290,14 @@ export default function AssetStoreFiori() {
             ? !getCondition(a)
             : getCondition(a) === conditionFilter);
 
+        // purchase date: compare as YYYY-MM-DD strings (no timezone shifts)
+        const purchased = toDateInput(a.purchaseDate);
+
+        const matchPurchase = noPurchaseDate
+          ? !purchased
+          : (!purchaseFrom || (purchased && purchased >= purchaseFrom)) &&
+            (!purchaseTo || (purchased && purchased <= purchaseTo));
+
         const text = search.toLowerCase();
 
         const matchSearch =
@@ -288,17 +308,30 @@ export default function AssetStoreFiori() {
           a.salesmanCode?.toLowerCase().includes(text) ||
           a.vendorName?.toLowerCase().includes(text);
 
-        return matchType && matchStatus && matchCondition && matchSearch;
+        return (
+          matchType &&
+          matchStatus &&
+          matchCondition &&
+          matchPurchase &&
+          matchSearch
+        );
       })
     : [];
 
   /* ================= KPI ================= */
   const total = assets.length;
 
-  const laptop = assets.filter((a) => a.type === "Laptop").length;
-  const mobile = assets.filter((a) => a.type === "Mobile").length;
-  const printer = assets.filter((a) => a.type === "Printer").length;
-  const hht = assets.filter((a) => a.type === "HHT").length;
+  const countType = (t) =>
+    assets.filter((a) => normType(a.type) === normType(t)).length;
+
+  const laptop = countType("Laptop");
+  const desktop = countType("Desktop");
+  const mobile = countType("Mobile");
+  const printer = countType("Printer");
+  const hht = countType("HHT");
+
+  // anything with a missing / unexpected type, so the cards always add up
+  const other = total - laptop - desktop - mobile - printer - hht;
 
   /* ================= TABLE CONTROL ================= */
   const showHHTFields = filter === "HHT";
@@ -476,12 +509,21 @@ export default function AssetStoreFiori() {
         </div>
 
         {/* KPI */}
-        <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <StatCard label="Total assets" value={total} icon={Package} accent="#42526E" />
           <StatCard label="Laptops" value={laptop} icon={Laptop} accent="#0052CC" />
+          <StatCard label="Desktops" value={desktop} icon={Monitor} accent="#FF8B00" />
           <StatCard label="Mobiles" value={mobile} icon={Smartphone} accent="#00A3BF" />
           <StatCard label="Printers" value={printer} icon={Printer} accent="#00875A" />
           <StatCard label="HHT devices" value={hht} icon={Tablet} accent="#5243AA" />
+          {other > 0 && (
+            <StatCard
+              label="Other / unknown type"
+              value={other}
+              icon={HelpCircle}
+              accent="#DE350B"
+            />
+          )}
         </div>
 
         {/* ================= TABLE CARD ================= */}
@@ -548,6 +590,9 @@ export default function AssetStoreFiori() {
                   setFilter("All");
                   setStatusFilter("All");
                   setConditionFilter("All");
+                  setPurchaseFrom("");
+                  setPurchaseTo("");
+                  setNoPurchaseDate(false);
                   setCompanyFilter("All");
                 }}
                 className={btnSubtle}
@@ -571,7 +616,7 @@ export default function AssetStoreFiori() {
                 <div>
                   <p className="mb-2 text-xs font-semibold text-[#5E6C84]">Type</p>
                   <div className="flex flex-wrap gap-2">
-                    {["All", "Laptop", "Mobile", "Printer", "HHT"].map((t) => (
+                    {["All", ...ASSET_TYPES].map((t) => (
                       <FilterChip
                         key={t}
                         active={filter === t}
@@ -622,6 +667,60 @@ export default function AssetStoreFiori() {
                         {CONDITION_LABELS[c]}
                       </FilterChip>
                     ))}
+                  </div>
+                </div>
+
+                {/* PURCHASE DATE FILTER */}
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-[#5E6C84]">
+                    Purchase date
+                  </p>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Field label="From" className="w-44">
+                      <input
+                        type="date"
+                        className={`${inputCls} disabled:opacity-50`}
+                        value={purchaseFrom}
+                        max={purchaseTo || undefined}
+                        disabled={noPurchaseDate}
+                        onChange={(e) => setPurchaseFrom(e.target.value)}
+                      />
+                    </Field>
+
+                    <Field label="To" className="w-44">
+                      <input
+                        type="date"
+                        className={`${inputCls} disabled:opacity-50`}
+                        value={purchaseTo}
+                        min={purchaseFrom || undefined}
+                        disabled={noPurchaseDate}
+                        onChange={(e) => setPurchaseTo(e.target.value)}
+                      />
+                    </Field>
+
+                    <FilterChip
+                      active={noPurchaseDate}
+                      onClick={() => {
+                        setNoPurchaseDate(!noPurchaseDate);
+                        setPurchaseFrom("");
+                        setPurchaseTo("");
+                      }}
+                    >
+                      Not set
+                    </FilterChip>
+
+                    {(purchaseFrom || purchaseTo) && (
+                      <button
+                        onClick={() => {
+                          setPurchaseFrom("");
+                          setPurchaseTo("");
+                        }}
+                        className={btnSubtle}
+                      >
+                        <X size={14} />
+                        Clear dates
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -727,10 +826,10 @@ export default function AssetStoreFiori() {
                         <td className="px-4 py-2.5">
                           <span
                             className={`inline-block rounded-[3px] px-1.5 py-0.5 text-xs font-medium ${
-                              TYPE_TAG[a.type] || "bg-[#DFE1E6] text-[#42526E]"
+                              TYPE_TAG[a.type] || "bg-[#FFEBE6] text-[#BF2600]"
                             }`}
                           >
-                            {a.type}
+                            {a.type || "No type"}
                           </span>
                         </td>
 
@@ -913,16 +1012,21 @@ export default function AssetStoreFiori() {
                         })
                       }
                     >
-                      <option value="Laptop">Laptop</option>
-                      <option value="Mobile">Mobile</option>
-                      <option value="Printer">Printer</option>
-                      <option value="HHT">HHT</option>
+                      {/* keeps an odd existing type visible so it can be fixed */}
+                      {!ASSET_TYPES.includes(selected.type) && (
+                        <option value={selected.type || ""}>
+                          {selected.type || "Select type"}
+                        </option>
+                      )}
+                      {ASSET_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
                     </SelectBox>
                   </Field>
 
-                  {(selected.type === "Laptop" ||
-                    selected.type === "Mobile" ||
-                    selected.type === "Printer") && (
+                  {MODEL_SERIAL_TYPES.includes(selected.type) && (
                     <>
                       <Field label="Model">
                         <input
