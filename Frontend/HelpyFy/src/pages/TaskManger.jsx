@@ -74,6 +74,96 @@ const btnGhost =
 const todayStr = () => new Date().toISOString().split("T")[0];
 const fmt = (d) => (d ? new Date(d).toLocaleString() : "—");
 const errMsg = (e) => e?.response?.data?.message || "Something went wrong";
+
+/* ================= TOAST CONFIRM / PROMPT (replace window.confirm / window.prompt) ================= */
+const toastShell =
+  "w-[360px] max-w-[92vw] bg-white border rounded-[3px] shadow-xl p-4 transition-opacity duration-200";
+
+// await confirmToast("Message", "Button text", isDanger)  ->  true / false
+const confirmToast = (message, confirmText = "Confirm", danger = false) =>
+  new Promise((resolve) => {
+    toast.custom(
+      (t) => (
+        <div
+          className={`${toastShell} ${t.visible ? "opacity-100" : "opacity-0"}`}
+          style={{ borderColor: T.border, color: T.text }}
+        >
+          <p className="text-sm font-medium">{message}</p>
+          <div className="flex justify-end gap-2 mt-3">
+            <button
+              type="button"
+              className={btnGhost}
+              style={{ borderColor: T.border }}
+              onClick={() => { toast.dismiss(t.id); resolve(false); }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={btnPrimary}
+              style={{ backgroundColor: danger ? T.bad : T.brand }}
+              onClick={() => { toast.dismiss(t.id); resolve(true); }}
+            >
+              {confirmText}
+            </button>
+          </div>
+        </div>
+      ),
+      { duration: Infinity, id: `confirm-${Date.now()}` }
+    );
+  });
+
+// Toast with a text box. Resolves with the text, or null if cancelled.
+function ReasonToast({ t, message, confirmText, onDone }) {
+  const [text, setText] = useState("");
+  return (
+    <div
+      className={`${toastShell} ${t.visible ? "opacity-100" : "opacity-0"}`}
+      style={{ borderColor: T.border, color: T.text }}
+    >
+      <p className="text-sm font-medium mb-2">{message}</p>
+      <textarea
+        autoFocus
+        rows={3}
+        maxLength={1000}
+        className={textareaCls}
+        style={{ borderColor: T.border }}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="flex justify-end gap-2 mt-3">
+        <button
+          type="button"
+          className={btnGhost}
+          style={{ borderColor: T.border }}
+          onClick={() => { toast.dismiss(t.id); onDone(null); }}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={btnPrimary}
+          style={{ backgroundColor: T.bad }}
+          onClick={() => {
+            if (!text.trim()) return toast.error("A reason is required", { id: "reason-required" });
+            toast.dismiss(t.id);
+            onDone(text.trim());
+          }}
+        >
+          {confirmText}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const promptToast = (message, confirmText = "Submit") =>
+  new Promise((resolve) => {
+    toast.custom(
+      (t) => <ReasonToast t={t} message={message} confirmText={confirmText} onDone={resolve} />,
+      { duration: Infinity, id: `prompt-${Date.now()}` }
+    );
+  });
 // Company-wise task number, e.g. "AQC-TSK-2026-000001" (older tasks have none)
 const taskLabel = (t) => t?.taskNumber || "";
 // Value for <input type="datetime-local"> in the user's local time
@@ -462,8 +552,8 @@ function AttachmentsSection({ task, canUpload, isSuperAdmin, myId, busy, run }) 
   const canDelete = (a) =>
     isSuperAdmin || (canUpload && String(a.uploadedBy?._id || a.uploadedBy) === myId);
 
-  const del = (a) => {
-    if (!window.confirm("Delete this file permanently?")) return;
+  const del = async (a) => {
+    if (!(await confirmToast("Delete this file permanently?", "Delete", true))) return;
     return run(() => api.delete(`/tasks/${task._id}/files`, { data: { path: a.path } }), "File deleted");
   };
 
@@ -698,11 +788,11 @@ function TaskDetail({ id, user, onClose, onChanged }) {
   };
 
   /* ----- accept / reject ----- */
-  const respond = (decision) => {
+  const respond = async (decision) => {
     let reason = "";
     if (decision === "Rejected") {
-      reason = (window.prompt("Reason for rejecting this task?") || "").trim();
-      if (!reason) return toast.error("A reason is required to reject");
+      reason = await promptToast("Reason for rejecting this task?", "Reject task");
+      if (!reason) return; // cancelled
     }
     return run(
       () => api.post(`/tasks/${id}/respond`, { decision, reason }),
@@ -711,8 +801,8 @@ function TaskDetail({ id, user, onClose, onChanged }) {
   };
 
   /* ----- stop repeating (super admin) ----- */
-  const stopRepeat = () => {
-    if (!window.confirm("Stop repeating this task? No new tasks will be created automatically.")) return;
+  const stopRepeat = async () => {
+    if (!(await confirmToast("Stop repeating this task? No new tasks will be created automatically.", "Stop repeating", true))) return;
     return run(() => api.post(`/tasks/${id}/stop-repeat`), "Repeat stopped");
   };
 
@@ -752,11 +842,11 @@ function TaskDetail({ id, user, onClose, onChanged }) {
   };
 
   /* ----- close ----- */
-  const closeTask = () => {
+  const closeTask = async () => {
     if (isLate && !closing.delayJustification.trim()) {
       return toast.error("Deadline has passed - add a delay justification");
     }
-    if (!window.confirm("Close this task? This cannot be undone.")) return;
+    if (!(await confirmToast("Close this task? This cannot be undone.", "Close task"))) return;
 
     const fd = new FormData();
     fd.append("delayJustification", closing.delayJustification);
@@ -801,8 +891,8 @@ function TaskDetail({ id, user, onClose, onChanged }) {
   const clearFiles = () => setFiles([]);
 
   /* ----- files already saved on a closed task (Super Admin only) ----- */
-  const deleteSavedFile = (path) => {
-    if (!window.confirm("Delete this file permanently?")) return;
+  const deleteSavedFile = async (path) => {
+    if (!(await confirmToast("Delete this file permanently?", "Delete", true))) return;
     return run(
       () => api.delete(`/tasks/${id}/photos`, { data: { path } }),
       "File deleted"
@@ -1206,6 +1296,9 @@ export default function TaskManagement() {
     if (statusFilter === "Open") {
       // "In progress" card also covers tasks that are only "Assigned"
       list = list.filter((t) => ["Assigned", "In Progress"].includes(statusOf(t)));
+    } else if (statusFilter === "Closed") {
+      // every closed task, on time or late
+      list = list.filter((t) => ["Completed", "Completed Late"].includes(statusOf(t)));
     } else if (statusFilter) {
       list = list.filter((t) => statusOf(t) === statusFilter);
     }
@@ -1240,7 +1333,7 @@ export default function TaskManagement() {
     [visibleTasks, currentPage, pageSize]
   );
 
-  const completedFilterActive = statusFilter === "Completed" || statusFilter === "Completed Late";
+  const completedFilterActive = ["Closed", "Completed", "Completed Late"].includes(statusFilter);
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: T.canvas, color: T.text }}>
@@ -1282,6 +1375,7 @@ export default function TaskManagement() {
               value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="">All statuses</option>
               <option value="Open">Open (Assigned + In Progress)</option>
+              <option value="Closed">All completed</option>
               {STATUS_FILTERS.map((s) => <option key={s}>{s}</option>)}
             </select>
             {isSuper && (
@@ -1303,7 +1397,7 @@ export default function TaskManagement() {
           <Stat label="Ready to close" value={stats.ready} color={T.purple}
             onClick={() => setStatusFilter("Ready to Close")} active={statusFilter === "Ready to Close"} />
           <Stat label="Completed" value={stats.completed} color={T.good}
-            onClick={() => setStatusFilter("Completed")} active={completedFilterActive} />
+            onClick={() => setStatusFilter("Closed")} active={completedFilterActive} />
           <Stat label="Overdue" value={stats.overdue} color={stats.overdue ? T.bad : T.text}
             sub="open tasks past deadline" />
           {isSuper && (
