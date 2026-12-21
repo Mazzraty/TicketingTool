@@ -765,7 +765,21 @@ function TaskDetail({ id, user, onClose, onChanged }) {
   const isOwner = isAssignee || isSuperAdmin;
   const closed = task.status === "Completed";
   const editable = isOwner && !closed && acc === "Accepted";
-  const isLate = !closed && new Date() > new Date(task.deadline);
+  // Late = the work reached 100% after the deadline (not when the Close button is clicked).
+  // Not at 100% yet -> the current time counts.
+  const finishedAt = (() => {
+    let sum = 0;
+    const ups = [...(task.dailyUpdates || [])].sort(
+      (a, b) => new Date(a.updatedAt || a.date) - new Date(b.updatedAt || b.date)
+    );
+    for (const u of ups) {
+      sum += u.percentToday || 0;
+      if (sum >= 100) return new Date(u.updatedAt || u.date);
+    }
+    return null;
+  })();
+  const isLate = !closed && (finishedAt || new Date()) > new Date(task.deadline);
+  const isOverdueNow = !closed && !finishedAt && new Date() > new Date(task.deadline);
   const shownStatus = statusOf(task);
 
   // Update period follows the repeat type: Daily -> day, Weekly -> week, Monthly -> month ...
@@ -909,7 +923,7 @@ function TaskDetail({ id, user, onClose, onChanged }) {
           <div><dt className="text-xs font-semibold" style={{ color: T.muted }}>Assigned time</dt><dd>{fmt(task.assignedAt)}</dd></div>
           <div>
             <dt className="text-xs font-semibold" style={{ color: T.muted }}>Deadline</dt>
-            <dd style={{ color: isLate ? T.bad : T.text }}>{fmt(task.deadline)}{isLate && " (overdue)"}</dd>
+            <dd style={{ color: isOverdueNow ? T.bad : T.text }}>{fmt(task.deadline)}{isOverdueNow && " (overdue)"}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold" style={{ color: T.muted }}>Repeat</dt>

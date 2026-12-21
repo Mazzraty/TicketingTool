@@ -43,6 +43,21 @@ const periodStart = (d, rec) => {
   return new Date(Date.UTC(y, m, day));
 };
 
+// Moment the task's cumulative progress first reached 100% (null if it never did)
+const finishedAtOf = (task) => {
+  const stamp = (u) => new Date(u.updatedAt || u.createdAt || u.date);
+  const ups = [...(task.dailyUpdates || [])]
+    .filter((u) => Number.isFinite(stamp(u).getTime()))
+    .sort((a, b) => stamp(a) - stamp(b));
+
+  let sum = 0;
+  for (const u of ups) {
+    sum += u.percentToday || 0;
+    if (sum >= 100) return stamp(u);
+  }
+  return null;
+};
+
 const removeFiles = (files = []) =>
   files.forEach((f) => fs.unlink(f.path, () => {}));
 
@@ -543,7 +558,10 @@ export const closeTask = async (req, res) => {
     }
 
     const now = new Date();
-    const onTime = now <= task.deadline;
+    // On time = the work reached 100% before the deadline. If it is not at 100%
+    // yet, the moment of closing counts. Closing later does not make it late.
+    const finishedAt = finishedAtOf(task) || now;
+    const onTime = finishedAt <= task.deadline;
     const justification =
       typeof req.body.delayJustification === "string" ? req.body.delayJustification.trim().slice(0, 2000) : "";
     const note = typeof req.body.note === "string" ? req.body.note.trim().slice(0, 2000) : "";
