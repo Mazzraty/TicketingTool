@@ -638,8 +638,10 @@ export const deleteTaskPhoto = async (req, res) => {
 
 /* =========================
    UPDATE STATUS (super admin dashboard)
-   For every open, accepted task: has the update for the CURRENT period
-   (today / this week / this month / quarter / year) been submitted yet?
+   For every open, accepted task that is NOT yet at 100%: has the update for
+   the CURRENT period (today / this week / this month / quarter / year)
+   been submitted yet?
+   Tasks at 100% are "Ready to Close" - they only need closing, not updating.
 ========================= */
 export const getUpdateStatus = async (req, res) => {
   try {
@@ -648,6 +650,7 @@ export const getUpdateStatus = async (req, res) => {
     const filter = {
       ...getCompanyFilter(req.user, req.query),
       status: { $ne: "Completed" },
+      progress: { $lt: 100 }, // finished tasks don't need a period update
       // waiting-for-accept tasks can't be updated yet; older tasks have no acceptance field
       "acceptance.status": { $in: ["Accepted", null] },
     };

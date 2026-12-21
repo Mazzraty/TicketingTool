@@ -90,8 +90,8 @@ const isRepeating = (t) => !!t?.recurrence && t.recurrence.toLowerCase() !== "no
    - closed on time  -> Completed
    - closed late     -> Completed Late
    - not accepted    -> Awaiting Acceptance / Rejected
-   - 100% but open   -> Ready to Close (one-time tasks only: a repeating task
-                        adds up its period percentages, so it is never "ready")
+   - 100% but open   -> Ready to Close (also for repeating tasks: every repeat
+                        is its own task, so 100% means that task's work is done)
    - otherwise       -> Assigned / In Progress */
 const statusOf = (t) => {
   if (t.status === "Completed")
@@ -99,7 +99,7 @@ const statusOf = (t) => {
   const acc = accOf(t);
   if (acc === "Pending") return "Awaiting Acceptance";
   if (acc === "Rejected") return "Rejected";
-  if ((t.progress || 0) >= 100 && !isRepeating(t)) return "Ready to Close";
+  if ((t.progress || 0) >= 100) return "Ready to Close";
   return t.status;
 };
 
@@ -1186,10 +1186,11 @@ export default function TaskManagement() {
       const st = statusOf(t);
 
       if (st === "Completed" || st === "Completed Late") { s.completed++; continue; }
+      if (st === "Ready to Close") { s.ready++; continue; } // finished - only waiting to be closed, not overdue
+
       if (new Date(t.deadline) < now) s.overdue++;
 
       if (st === "Awaiting Acceptance") s.awaiting++;
-      else if (st === "Ready to Close") s.ready++;
       else if (st === "Assigned" || st === "In Progress") {
         s.inProgress++;
         const u = updMap[t._id];
@@ -1338,7 +1339,8 @@ export default function TaskManagement() {
                 pagedTasks.map((t) => {
                   const st = statusOf(t);
                   const done = t.status === "Completed";
-                  const overdue = !done && new Date(t.deadline) < new Date();
+                  // a task at 100% is finished work waiting to be closed - not shown as overdue
+                  const overdue = !done && st !== "Ready to Close" && new Date(t.deadline) < new Date();
                   const acc = accOf(t);
                   const repeats = isRepeating(t);
                   const fileCount = (t.attachments?.length || 0) + (t.closing?.photos?.length || 0);
