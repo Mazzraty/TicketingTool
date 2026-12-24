@@ -123,6 +123,7 @@ const getSlaLegState = ({ due, achievedAt, breached, now }) => {
 };
 
 const getOverallSlaState = (ticket, now) => {
+  if (ticket.status === "Rejected") return { level: "done", label: "No SLA" };
   const sla = ticket.sla;
   if (!sla) return { level: "done", label: "No SLA" };
   if (sla.status === "Breached") return { level: "breached", label: "SLA Breached" };
@@ -555,7 +556,7 @@ export default function AdminTickets() {
   const canCreateTicket = ["super_admin", "it_support", "company_admin"].includes(user?.role);
   const [now, setNow] = useState(() => new Date());
 
-  const initialStats = { total: 0, open: 0, inProgress: 0, resolved: 0, closed: 0 };
+  const initialStats = { total: 0, open: 0, inProgress: 0, resolved: 0, closed: 0, rejected: 0 };
   const [stats, setStats] = useState(initialStats);
 
   useEffect(() => {
@@ -648,6 +649,7 @@ export default function AdminTickets() {
         inProgress: data?.inProgress ?? 0,
         resolved: data?.resolved ?? 0,
         closed: data?.closed ?? 0,
+        rejected: data?.rejected ?? 0,
       });
     } catch {
       toast.error("Failed to load stats");
@@ -1083,6 +1085,7 @@ export default function AdminTickets() {
     { key: "reminded", label: "Reminders", value: remindedCount, dot: "#E56910", filterKey: "reminded" },
     { key: "resolved", label: "Resolved", value: stats.resolved, dot: "#4BCE97", filterKey: "Resolved" },
     { key: "closed", label: "Closed", value: stats.closed, dot: "#626F86", filterKey: "Closed" },
+    { key: "rejected", label: "Rejected", value: stats.rejected, dot: "#8F7EE7", filterKey: "Rejected" },
     { key: "breached", label: "SLA breached", value: breachedCount, dot: "#C9372C", filterKey: "breached" },
   ];
 
@@ -1401,7 +1404,7 @@ export default function AdminTickets() {
         </div>
 
         {/* SUMMARY / QUICK FILTERS */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-px bg-[#DCDFE4] border border-[#DCDFE4] rounded-[3px] overflow-hidden mb-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-px bg-[#DCDFE4] border border-[#DCDFE4] rounded-[3px] overflow-hidden mb-4">
           {statCards.map((s) => {
             const isActive = s.filterKey === null ? statusFilter === null : statusFilter === s.filterKey;
             return (

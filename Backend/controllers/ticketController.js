@@ -1499,6 +1499,11 @@ export const getTicketStats = async (req, res) => {
       status: "Resolved",
     });
 
+    const rejected = await Ticket.countDocuments({
+      ...filter,
+      status: "Rejected",
+    });
+
     const closed = await Ticket.countDocuments({
       ...filter,
       status: "Closed",
@@ -1512,6 +1517,7 @@ export const getTicketStats = async (req, res) => {
         inProgress,
         resolved,
         closed,
+        rejected,
       },
     });
   } catch (err) {
